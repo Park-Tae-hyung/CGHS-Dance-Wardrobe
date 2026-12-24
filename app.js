@@ -1,5 +1,5 @@
-import { OUTFITS, byId, thumb, preload, buildRig, drawDancer, demoPose, drawSpark, paintStage } from './outfits.js?v=6';
-import { ARTISTS, MORE_ARTISTS, SPOTIFY_CLIENT_ID } from './songs.js?v=6';
+import { OUTFITS, byId, thumb, preload, buildRig, drawDancers, demoPose, drawSpark, paintStage } from './outfits.js?v=7';
+import { ARTISTS, MORE_ARTISTS, SPOTIFY_CLIENT_ID } from './songs.js?v=7';
 
 const $ = (s) => document.querySelector(s);
 const KEYS = '1234567890-='; // 의상 12벌을 고르는 키
@@ -219,12 +219,10 @@ function frame(ms) {
   }
 
   list.sort((a, b) => a.rig.u - b.rig.u);
-  for (const { d, rig } of list) {
-    animate(d, rig, dt, state.outfit);
-    const c = { x: rig.hip.x, y: Math.max(rig.a.f.y, rig.b.f.y) };
-    { ctx.fillStyle = 'rgba(20,10,50,.28)'; ctx.beginPath(); ctx.ellipse(c.x, c.y + rig.u * 0.08, rig.u * 0.95, rig.u * 0.16, 0, 0, 7); ctx.fill(); }
-    drawDancer(ctx, rig, state.outfit, d.slot, { sway: d.sway, t, pop });
-  }
+  for (const { d, rig } of list) animate(d, rig, dt, state.outfit);
+  drawDancers(ctx, list.map(({ d, rig }) => ({ rig, slot: d.slot, sway: d.sway })), state.outfit, { t, pop, before: (rig) => { // 바닥 그림자
+    ctx.fillStyle = 'rgba(20,10,50,.28)'; ctx.beginPath(); ctx.ellipse(rig.hip.x, Math.max(rig.a.f.y, rig.b.f.y) + rig.u * 0.08, rig.u * 0.95, rig.u * 0.16, 0, 0, 7); ctx.fill();
+  } });
   if (burst && !reduced) for (const { d, rig } of list) for (let i = 0; i < 12; i++) { // 옷을 갈아입는 순간 반짝이가 터짐
     const a = (i / 12) * 6.283, u = rig.u;
     sparks.push({ x: rig.hip.x, y: rig.hip.y - u * 0.5, vx: Math.cos(a) * u * 2.6, vy: Math.sin(a) * u * 2.6 - u, r: u * 0.13, rot: a, w: 3, life: 1, kind: state.outfit.spark, pal: state.outfit.pal });

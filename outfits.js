@@ -2,7 +2,7 @@
 // 의상 이미지는 looks/ 에, 관절 위치와 조각 정보는 looks.js 에 있습니다.
 // 옷은 캐릭터만 입습니다. 카메라에 찍힌 사람의 모습이나 옷은 바꾸지 않습니다.
 // 민소매나 짧은 옷에는 긴소매 속옷과 레깅스(under)를 받쳐 입습니다.
-import { LOOKS } from './looks.js?v=6';
+import { LOOKS } from './looks.js?v=7';
 
 export const INK = '#24164a';
 const TAU = Math.PI * 2;
@@ -143,16 +143,17 @@ function bones(rig, M) {
   }
   return out;
 }
+const SHEET = 2048; // 한 장면의 모든 옷 조각을 모아 그리는 큰 판
 const gpu = (() => {
-  const cv = document.createElement('canvas'); cv.width = 1280; cv.height = 720;
+  const cv = document.createElement('canvas'); cv.width = SHEET; cv.height = SHEET;
   const gl = cv.getContext('webgl2', { antialias: true, premultipliedAlpha: true }); if (!gl) return null;
   const sh = (t, s) => { const x = gl.createShader(t); gl.shaderSource(x, s); gl.compileShader(x); return x; };
   const p = gl.createProgram();
-  gl.attachShader(p, sh(gl.VERTEX_SHADER, '#version 300 es\nin vec4 a;out vec2 t;void main(){t=a.zw;gl_Position=vec4(a.x/640.-1.,1.-a.y/360.,0.,1.);}'));
+  gl.attachShader(p, sh(gl.VERTEX_SHADER, '#version 300 es\nin vec4 a;out vec2 t;void main(){t=a.zw;gl_Position=vec4(a.x/1024.-1.,1.-a.y/1024.,0.,1.);}'));
   gl.attachShader(p, sh(gl.FRAGMENT_SHADER, '#version 300 es\nprecision mediump float;in vec2 t;uniform sampler2D s;out vec4 o;void main(){o=texture(s,t);}'));
   gl.linkProgram(p); if (!gl.getProgramParameter(p, gl.LINK_STATUS)) return null;
   gl.useProgram(p); gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer()); const l = gl.getAttribLocation(p, 'a'); gl.enableVertexAttribArray(l); gl.vertexAttribPointer(l, 4, gl.FLOAT, false, 0, 0);
-  gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); gl.viewport(0, 0, 1280, 720); gl.clearColor(0, 0, 0, 0);
+  gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); gl.viewport(0, 0, SHEET, SHEET); gl.clearColor(0, 0, 0, 0);
   return { cv, gl };
 })();
 const pics = {};
@@ -165,32 +166,43 @@ function picture(id) {
     p.ready = true;
   };
   p.img.onerror = () => { setTimeout(() => { delete pics[id]; }, 4000); };
-  p.img.src = `looks/${id}.webp?v=6`; return p;
+  p.img.src = `looks/${id}.webp?v=7`; return p;
 }
 export function preload(ids = OUTFITS.map((o) => o.id)) { ids.forEach(picture); }
 export const loaded = (id) => picture(id).ready;
 
-function drape(ctx, id, names, B, sway) {
-  const pic = picture(id); if (!pic.ready) return;
-  const M = mesh(id), buf = [];
-  for (const name of names) {
-    const part = M.parts[name]; if (!part) continue;
+// 옷 조각 하나를 화면 좌표의 삼각형들로 바꿈
+function shape(M, name, B, sway) {
+  const names = name === 'body' ? ['ll', 'lr', 'body'] : [name], buf = [];
+  let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
+  for (const n of names) {
+    const part = M.parts[n]; if (!part) continue;
     const pos = part.pts.map(({ x, y, w }) => {
       let X = 0, Y = 0; const b = w.b;
       for (let i = 0; i < b.length; i += 2) { const k = b[i + 1]; if (!k) continue; const m = B[b[i]]; X += k * (m[0] * x + m[1] * y + m[2]); Y += k * (m[3] * x + m[4] * y + m[5]); }
-      return [X + sway.x * w.h * 0.8, Y + sway.y * w.h * 0.6];
+      X = clamp(X + sway.x * w.h * 0.8, -300, 1580); Y = clamp(Y + sway.y * w.h * 0.6, -300, 1020);
+      if (X < x0) x0 = X; if (X > x1) x1 = X; if (Y < y0) y0 = Y; if (Y > y1) y1 = Y; return [X, Y];
     });
     for (const i of part.tri) buf.push(pos[i][0], pos[i][1], part.pts[i].u, part.pts[i].v);
   }
-  if (!buf.length) return;
-  if (gpu && pic.tex) {
-    const { gl, cv } = gpu, T = ctx.getTransform();
-    gl.clear(gl.COLOR_BUFFER_BIT); gl.bindTexture(gl.TEXTURE_2D, pic.tex); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(buf), gl.STREAM_DRAW); gl.drawArrays(gl.TRIANGLES, 0, buf.length / 4);
-    let x0 = 1280, y0 = 720, x1 = 0, y1 = 0; for (let i = 0; i < buf.length; i += 4) { x0 = Math.min(x0, buf[i]); x1 = Math.max(x1, buf[i]); y0 = Math.min(y0, buf[i + 1]); y1 = Math.max(y1, buf[i + 1]); }
-    x0 = Math.max(0, Math.floor(x0) - 1); y0 = Math.max(0, Math.floor(y0) - 1); const w = Math.min(1280, Math.ceil(x1) + 1) - x0, h = Math.min(720, Math.ceil(y1) + 1) - y0;
-    ctx.setTransform(T); if (w > 0 && h > 0) ctx.drawImage(cv, x0, y0, w, h, x0, y0, w, h); return;
+  return buf.length ? { buf, x: Math.floor(x0) - 1, y: Math.floor(y0) - 1, w: Math.ceil(x1 - x0) + 3, h: Math.ceil(y1 - y0) + 3 } : null;
+}
+// 모든 사람의 옷 조각을 판 하나에 나란히 놓고 한 번에 그림 (조각마다 따로 그리면 느림)
+function press(pic, tiles) {
+  const list = tiles.filter(Boolean).sort((a, b) => b.h - a.h); let k = 1;
+  for (; k > 0.2; k *= 0.82) { // 다 들어갈 때까지 조금씩 줄임
+    let x = 0, y = 0, row = 0, ok = true;
+    for (const t of list) { const w = Math.ceil(t.w * k) + 2, h = Math.ceil(t.h * k) + 2; if (x + w > SHEET) { x = 0; y += row; row = 0; } if (w > SHEET || y + h > SHEET) { ok = false; break; } t.sx = x; t.sy = y; x += w; row = Math.max(row, h); }
+    if (ok) break;
   }
-  const iw = pic.img.width, ih = pic.img.height; // WebGL2 가 없을 때: 삼각형을 하나씩 그림
+  const n = list.reduce((a, t) => a + t.buf.length, 0), out = new Float32Array(n); let o = 0;
+  for (const t of list) { t.k = k; for (let i = 0; i < t.buf.length; i += 4) { out[o++] = t.sx + (t.buf[i] - t.x) * k; out[o++] = t.sy + (t.buf[i + 1] - t.y) * k; out[o++] = t.buf[i + 2]; out[o++] = t.buf[i + 3]; } }
+  const { gl } = gpu; gl.clear(gl.COLOR_BUFFER_BIT); gl.bindTexture(gl.TEXTURE_2D, pic.tex); gl.bufferData(gl.ARRAY_BUFFER, out, gl.STREAM_DRAW); gl.drawArrays(gl.TRIANGLES, 0, n / 4);
+}
+function paste(ctx, pic, t) {
+  if (!t) return;
+  if (t.k) { ctx.drawImage(gpu.cv, t.sx, t.sy, t.w * t.k, t.h * t.k, t.x, t.y, t.w, t.h); return; }
+  const { buf } = t, iw = pic.img.width, ih = pic.img.height; // WebGL2 가 없을 때: 삼각형을 하나씩 그림
   for (let i = 0; i < buf.length; i += 12) {
     const [x0, y0, u0, v0, x1, y1, u1, v1, x2, y2, u2, v2] = buf.slice(i, i + 12), U0 = u0 * iw, V0 = v0 * ih, U1 = u1 * iw - U0, V1 = v1 * ih - V0, U2 = u2 * iw - U0, V2 = v2 * ih - V0, det = U1 * V2 - U2 * V1; if (!det) continue;
     const a = ((x1 - x0) * V2 - (x2 - x0) * V1) / det, c = ((x2 - x0) * U1 - (x1 - x0) * U2) / det, b = ((y1 - y0) * V2 - (y2 - y0) * V1) / det, d = ((y2 - y0) * U1 - (y1 - y0) * U2) / det, gx = (x0 + x1 + x2) / 3, gy = (y0 + y1 + y2) / 3, g = (x, y) => [gx + (x - gx) * 1.06, gy + (y - gy) * 1.06];
@@ -316,9 +328,15 @@ function drawHead(d, look, t) {
   d.ink(d.blob([d.hd(-1.16, 0.05), d.hd(-1.2, -1.0), d.hd(0, -1.42), d.hd(1.2, -1.0), d.hd(1.16, 0.05), d.hd(0.72, -0.42), d.hd(0.1 + lx, -0.3), d.hd(-0.55 + lx, -0.45)]), hair, 0.9);
 }
 
-// ---------- 한 사람 그리기 ----------
-export function drawDancer(ctx, rig, outfit, slot, { sway = v(0, 0), t = 0, pop = 0 } = {}) {
-  const look = FACES[slot % FACES.length], M = mesh(outfit.id), [arm, leg, top] = outfit.under, d = new Pen(ctx, rig, outfit.pal, sway), u = rig.u;
+// ---------- 무대에 선 모두 그리기 ----------
+// people: [{ rig, slot, sway }] 뒤에 선 사람부터
+export function drawDancers(ctx, people, outfit, { t = 0, pop = 0, before } = {}) {
+  const M = mesh(outfit.id), pic = picture(outfit.id), tiles = pic.ready ? people.map(({ rig, sway }) => { const B = bones(rig, M); return ['body', 'sl', 'sr'].map((n) => shape(M, n, B, sway)); }) : people.map(() => []);
+  if (gpu && pic.tex) press(pic, tiles.flat());
+  people.forEach((q, i) => { before?.(q.rig); const [body, sl, sr] = tiles[i]; drawDancer(ctx, q.rig, outfit, q.slot, { sway: q.sway, t, pop, M, wear: { body: () => paste(ctx, pic, body), sl: () => paste(ctx, pic, sl), sr: () => paste(ctx, pic, sr) } }); });
+}
+function drawDancer(ctx, rig, outfit, slot, { sway, t, pop, M, wear }) {
+  const look = FACES[slot % FACES.length], [arm, leg, top] = outfit.under, d = new Pen(ctx, rig, outfit.pal, sway), u = rig.u;
   d.headR = u * 0.36;
   ctx.save();
   if (pop > 0) { // 갈아입을 때 통통 튀는 효과
@@ -326,20 +344,20 @@ export function drawDancer(ctx, rig, outfit, slot, { sway = v(0, 0), t = 0, pop 
     ctx.translate(c.x, c.y); ctx.scale(k, 2 - k); ctx.translate(-c.x, -c.y);
   }
   rig = d.r = { ...rig, head: add(rig.neck, unit(sub(rig.head, rig.neck)), Math.max(dist(rig.head, rig.neck), u * 0.62)) };
-  const wide = outfit.id === 'sticky' ? 0.86 : 0.6, B = bones(rig, M), behind = M.L.behind, chest = mix(rig.neck, rig.hip, 0.5);
+  const wide = outfit.id === 'sticky' ? 0.86 : 0.6, behind = M.L.behind, chest = mix(rig.neck, rig.hip, 0.5);
   const crossing = (m) => dist(m.hand, chest) < u * 0.72 || dist(m.w, chest) < u * 0.6;
   const under = (m) => { d.ink(d.tube([m.s, m.e, m.w], [0.115, 0.095, 0.08]), arm, 0.8); d.dot(m.hand, 0.095, look.skin, true); };
   const sleeve = (m, name) => { // 몸 앞으로 온 팔은 아래팔부터 옷 위에 다시 그림
     if (crossing(m)) { d.ink(d.tube([mix(m.s, m.e, 0.72), m.e, m.w], [0.1, 0.095, 0.08]), arm, 0.8); ctx.fillStyle = arm; ctx.fill(d.tube([mix(m.s, m.e, 0.5), m.e], [0.107, 0.095])); d.dot(m.hand, 0.095, look.skin, true); }
-    if (M.parts[name]) drape(ctx, outfit.id, [name], B, sway);
+    wear[name]();
   };
   const pair = [[rig.a, 'sl'], [rig.b, 'sr']];
   drawHeadBack(d, look);
   d.ink(d.tube([rig.neck, d.hd(0, 0.6)], [0.11, 0.11]), look.skin, 0.9);
   for (const m of [rig.a, rig.b]) d.ink(d.tube([m.h, m.k, mix(m.k, m.a, 0.86)], [0.17, 0.11, 0.06]), leg, 0.8); // 레깅스
-  for (const [m, n] of pair) { under(m); if (behind && !crossing(m)) drape(ctx, outfit.id, [n], B, sway); }
+  for (const [m, n] of pair) { under(m); if (behind && !crossing(m)) wear[n](); }
   d.ink(d.blob([d.at(-0.66, 0.0), d.at(-0.3, -0.06), d.at(0.3, -0.06), d.at(0.66, 0.0), d.at(0.76, 0.24), d.at(wide, 0.55), d.at(wide, 1.1), d.at(-wide, 1.1), d.at(-wide, 0.55), d.at(-0.76, 0.24)]), top, 0.6); // 긴소매 속옷
-  drape(ctx, outfit.id, ['ll', 'lr', 'body'], B, sway);
+  wear.body();
   for (const [m, n] of pair) if (!behind || crossing(m)) sleeve(m, n);
   drawHead(d, look, t + slot * 0.9);
   ctx.restore();
