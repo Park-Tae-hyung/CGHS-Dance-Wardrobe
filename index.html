@@ -1,0 +1,194 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>춤추는 옷장</title>
+<meta name="description" content="카메라 앞에서 춤추면 곡 분위기에 맞는 만화풍 무대 옷을 입혀 주는 웹사이트">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><path d='M16 11c0-3 4-3 4-6s-6-4-7-1' fill='none' stroke='%2324164a' stroke-width='2.6' stroke-linecap='round'/><path d='M16 11 3 22c-1 1 0 3 2 3h22c2 0 3-2 2-3z' fill='%23f0307a' stroke='%2324164a' stroke-width='2.4' stroke-linejoin='round'/></svg>">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Gasoek+One&family=Gothic+A1:wght@500;700;800&display=swap">
+<style>
+:root{--ink:#24164a;--wall:#c5ccff;--wall2:#aeb8fb;--paper:#fff;--pink:#f0307a;--lemon:#ffe45c;--soft:#5a4d85;--line:#24164a}
+*{box-sizing:border-box}
+html,body{height:100%}
+body{margin:0;background:var(--wall);color:var(--ink);font:500 16px/1.5 "Gothic A1","Apple SD Gothic Neo","Malgun Gothic",sans-serif;display:grid;grid-template-columns:minmax(0,1fr) 340px;height:100dvh;overflow:hidden}
+button,select,input{font:inherit;color:inherit}
+button{cursor:pointer}
+:focus-visible{outline:3px solid var(--pink);outline-offset:2px}
+[hidden]{display:none!important}
+h1{font:800 30px/1 "Gasoek One","Gothic A1","Apple SD Gothic Neo","Malgun Gothic",sans-serif;font-synthesis:none;margin:0}
+main{display:grid;grid-template-rows:auto minmax(0,1fr) auto;min-width:0;padding:16px 20px 0;gap:12px;overflow-x:clip}
+header{display:flex;align-items:center;gap:10px 18px;flex-wrap:wrap}
+.tools{display:flex;gap:8px;margin-left:auto;flex-wrap:wrap;align-items:center}
+.btn{background:var(--paper);border:2.5px solid var(--line);border-radius:8px;padding:7px 14px;font-weight:700;min-height:42px}
+.btn:hover{background:#eef0ff}
+#cam{background:var(--pink);color:#fff}
+#cam:hover{background:#d9226a}
+#cam[aria-pressed=true]{background:var(--paper);color:var(--ink)}
+.pair{display:flex}
+.pair .btn:first-child{border-radius:8px 0 0 8px;border-right-width:0}
+.pair .btn:last-child{border-radius:0 8px 8px 0}
+.pair .btn[aria-pressed=true]{background:var(--ink);color:#fff}
+.pair .btn:disabled{opacity:.45;cursor:not-allowed}
+.stage{position:relative;min-height:0;display:grid;place-items:center;container-type:size}
+.frame{position:relative;width:min(100cqw,100cqh*16/9);aspect-ratio:16/9;border:5px solid var(--ink);border-radius:14px;overflow:hidden;background:var(--ink)}
+#stage{display:block;width:100%;height:100%}
+#video{position:absolute;width:1px;height:1px;opacity:0;pointer-events:none}
+.msg{position:absolute;left:50%;bottom:16px;transform:translateX(-50%);background:var(--paper);border:2.5px solid var(--ink);border-radius:8px;padding:8px 16px;font-weight:700;max-width:min(92%,640px);width:max-content;text-align:center;word-break:keep-all}
+#hint{bottom:auto;top:16px;background:var(--lemon)}
+#idle{top:16px;bottom:auto;font-weight:500}
+.worn{position:absolute;left:14px;bottom:12px;color:#fff;font:800 clamp(18px,2.6cqw,34px)/1.1 "Gasoek One","Gothic A1",sans-serif;font-synthesis:none;-webkit-text-stroke:6px var(--ink);paint-order:stroke fill}
+#count{position:absolute;right:14px;bottom:12px;background:var(--lemon);border:2.5px solid var(--ink);border-radius:8px;padding:1px 12px;font-weight:800}
+/* 옷걸이 봉 */
+.rack{position:relative;min-width:0}
+.rack::before{content:"";position:absolute;left:-20px;right:-20px;top:9px;height:8px;background:var(--ink)}
+#rail{display:flex;gap:2px;overflow-x:auto;position:relative;scrollbar-width:thin;scrollbar-color:var(--ink) transparent;padding-bottom:6px;justify-content:safe center}
+.hang{flex:0 0 118px;background:none;border:0;padding:0 2px 6px;display:grid;justify-items:center;border-radius:0 0 12px 12px;text-align:center}
+.hang canvas{height:138px;width:auto;transform-origin:50% 14px}
+.hang b{display:block;font-weight:800;font-size:14px;line-height:1.25;word-break:keep-all}
+.hang i{display:none}
+.hang:hover canvas{animation:swing .7s ease-in-out}
+.hang[aria-pressed=true]{background:var(--lemon)}
+@keyframes swing{30%{transform:rotate(6deg)}65%{transform:rotate(-4deg)}}
+/* 음악 */
+aside{background:var(--paper);border-left:5px solid var(--ink);display:grid;grid-template-rows:auto auto auto minmax(0,1fr) auto;min-height:0}
+.player{padding:14px 14px 8px;min-height:176px}
+#embed-wait{margin:0;padding:40px 8px;text-align:center;color:var(--soft);word-break:keep-all}
+.player iframe{display:block;border:0;border-radius:12px}
+.ctl{display:flex;gap:8px;padding:10px 14px;border-bottom:2.5px solid var(--ink);flex-wrap:wrap;align-items:center}
+.ctl .btn{padding:4px 12px;min-height:36px;flex:1}
+label.chk{display:flex;gap:8px;align-items:center;flex:1 1 100%;font-weight:700}
+input[type=checkbox]{width:20px;height:20px;accent-color:var(--pink);margin:0;flex:none}
+#songs{overflow:auto;padding:4px 14px 14px;scrollbar-width:thin}
+#songs h3{font-size:17px;font-weight:800;margin:16px 0 4px;display:flex;gap:6px;align-items:baseline}
+#songs small{font-weight:500;color:var(--soft);font-size:14px}
+.tag{margin-left:auto;font-size:13px;font-weight:700;color:var(--soft)}
+#songs ul{list-style:none;margin:0;padding:0}
+#songs li{display:flex;border-top:1.5px solid #dfe2f7}
+.song{flex:1;display:flex;justify-content:space-between;align-items:center;gap:10px;text-align:left;background:none;border:0;padding:9px 8px;min-height:42px;min-width:0;overflow-wrap:anywhere}
+.song:hover{background:#eef0ff}
+.song[aria-current=true]{background:var(--lemon);font-weight:800}
+#find{padding:12px 14px;border-bottom:2.5px solid var(--ink);display:grid;gap:8px}
+#find input{border-width:2.5px;min-height:46px;font-weight:700;width:100%;border-style:solid;border-color:var(--ink);border-radius:8px;padding:7px 12px;background:#fff}
+#paste{display:grid;gap:8px}
+#paste label{display:grid;gap:3px;font-weight:700;font-size:15px}
+.none{padding:18px 0;display:grid;gap:12px;justify-items:start}.none p{margin:0;word-break:keep-all}.none a{color:inherit;text-decoration:none}
+.song small{display:block;font-size:13px;font-weight:500;color:var(--soft)}
+.song[aria-current=true] small{color:var(--ink)}
+#songs li>a{flex:none;align-self:center;width:44px;height:44px;border-radius:4px;overflow:hidden;background:#dfe2f7;font-size:0}#songs li img{display:block;width:44px;height:44px;object-fit:cover}
+.small{margin:8px 0;font-size:14px;color:var(--soft);word-break:keep-all}
+.sub{border-top:1.5px solid #dfe2f7;margin:4px 0 0;padding-top:10px;font-weight:800}
+#home{font-size:13px;overflow-wrap:anywhere;user-select:all;background:#eef0ff;border-radius:6px;padding:6px 8px}
+.two{display:flex;gap:8px}.two .btn{flex:1;padding:4px 10px}
+.go{flex:none;border:2px solid var(--ink);border-radius:6px;padding:1px 10px;font-size:14px;font-weight:700;background:#fff}
+.song:hover .go{background:var(--pink);color:#fff}
+.song[aria-current=true] .go{background:var(--ink);color:#fff}
+.del{background:none;border:0;color:var(--soft);padding:0 10px;font-size:14px;text-decoration:underline}
+details>.form{max-height:46vh;overflow:auto}
+details{border-top:2.5px solid var(--ink);padding:0 14px}
+summary{font-weight:800;padding:10px 0;cursor:pointer}
+.form{display:grid;gap:8px;padding-bottom:14px}
+.form label{display:grid;gap:3px;font-weight:700;font-size:15px}
+.form label.chk{display:flex;gap:8px}
+.form p{margin:0;font-size:14px;color:var(--soft);word-break:keep-all}
+input[type=text],select{width:100%;border:2px solid var(--ink);border-radius:8px;background:#fff;padding:7px 10px;min-height:40px}
+/* 무대 크게 */
+body.big{grid-template-columns:minmax(0,1fr)}
+body.big main{padding:0;grid-template-rows:minmax(0,1fr);background:var(--ink)}
+body.big .rack,body.big h1,body.big header .pair,body.big #cam{display:none}
+body.big header{position:fixed;top:12px;right:12px;z-index:3;opacity:.25;transition:opacity .2s}
+body.big header:hover,body.big header:focus-within{opacity:1}
+body.big .frame{border:0;border-radius:0}
+body.big .worn{bottom:auto;top:14px}
+body.big aside{position:fixed;right:14px;bottom:14px;width:320px;border:0;border-radius:14px;background:none;display:block;z-index:2}
+body.big aside>:not(.player){display:none}
+body.big .player{padding:0;min-height:0}
+body.big #count{right:auto;left:14px}
+@media (max-width:900px){
+  body{display:block;height:auto;overflow:auto}
+  main{display:block;padding:12px 12px 0}
+  header{margin-bottom:10px}.tools{margin-left:0}
+  .stage{container-type:inline-size;margin-bottom:10px}.frame{width:100%}
+  .rack::before{left:-12px;right:-12px}#idle{display:none}
+  #rail{justify-content:flex-start}
+  aside{border-left:0;border-top:5px solid var(--ink);display:block}
+  body.big main{height:100dvh;display:grid}body.big .stage{container-type:size}
+}
+@media (max-height:760px) and (min-width:901px){.hang canvas{height:112px}.hang{flex-basis:104px}h1{font-size:26px}}
+@media (prefers-reduced-motion:reduce){.hang:hover canvas{animation:none}}
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>춤추는 옷장</h1>
+    <div class="tools">
+      <button class="btn" id="cam" type="button" aria-pressed="false">카메라 켜기</button>
+      <div class="pair" role="group" aria-label="보기 방식">
+        <button class="btn" type="button" data-view="camera" aria-pressed="true">만화 카메라</button>
+        <button class="btn" type="button" data-view="character" aria-pressed="false">캐릭터</button>
+      </div>
+      <button class="btn" id="full" type="button">무대 크게</button>
+    </div>
+  </header>
+
+  <div class="stage">
+    <div class="frame">
+      <canvas id="stage" role="img" aria-label="춤추는 사람에게 무대 옷을 입혀 보여 주는 화면"></canvas>
+      <video id="video" playsinline muted></video>
+      <div class="msg" id="idle">카메라를 켜면 여기 서 있는 친구들 대신 우리가 무대에 섭니다.</div>
+      <div class="msg" id="hint" hidden></div>
+      <div class="worn" id="wearing" aria-live="polite"></div>
+      <div id="count" hidden></div>
+      <div class="msg" id="note" role="status" hidden></div>
+    </div>
+  </div>
+
+  <div class="rack"><div id="rail" role="group" aria-label="무대 옷 고르기"></div></div>
+</main>
+
+<aside aria-label="음악">
+  <div class="player">
+    <div id="embed"></div>
+    <p id="embed-wait">Spotify 재생기를 불러오고 있습니다.</p>
+  </div>
+  <form id="find" role="search">
+    <input type="search" id="q" placeholder="노래나 그룹 검색" aria-label="노래나 그룹 검색, 또는 Spotify 링크 붙여 넣기" autocomplete="off">
+    <div id="paste" hidden>
+      <label>누구의 곡인가요?<select id="who"></select></label>
+      <button class="btn" type="submit">이 링크 재생</button>
+    </div>
+  </form>
+  <div class="ctl">
+    <button class="btn" id="prev" type="button">이전 곡</button>
+    <button class="btn" id="next" type="button">다음 곡</button>
+    <label class="chk"><input type="checkbox" id="match"> 곡이 바뀌면 옷도 갈아입기</label>
+    <label class="chk"><input type="checkbox" id="auto"> 다음 곡 이어서 재생</label>
+  </div>
+  <div id="songs"></div>
+  <div>
+    <details>
+      <summary>설정</summary>
+      <div class="form">
+        <label>카메라<select id="device"><option value="">카메라를 켜면 고를 수 있습니다</option></select></label>
+        <label>함께 춤출 사람 수<select id="people"><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option><option>6</option></select></label>
+        <label>몸 인식<select id="quality"><option value="full">정확하게</option><option value="lite">빠르게 (느린 컴퓨터)</option></select></label>
+        <label class="chk"><input type="checkbox" id="mirror"> 거울처럼 보기</label>
+        <p class="sub" style="color:var(--ink)">Spotify 전체 검색</p>
+        <p id="linked"></p>
+        <label>Client ID<input type="text" id="cid" autocomplete="off" spellcheck="false" maxlength="40"></label>
+        <p>개발자 앱의 Redirect URI에 넣을 주소</p>
+        <div id="home"></div>
+        <div class="two"><button class="btn" type="button" id="copy">주소 복사</button><button class="btn" type="button" id="login">Spotify 로그인</button></div>
+        <p><a href="https://github.com/Park-Tae-hyung/CGHS-Dance-Wardrobe#spotify-전체-검색-연결하기" target="_blank" rel="noopener">만드는 방법 보기</a></p>
+        <p class="sub" style="color:var(--ink)">카메라와 개인정보</p>
+        <p>카메라 영상은 이 컴퓨터 안에서만 처리하고, 저장하거나 어디로도 보내지 않습니다.</p>
+      </div>
+    </details>
+  </div>
+</aside>
+<script type="module" src="app.js"></script>
+</body>
+</html>
