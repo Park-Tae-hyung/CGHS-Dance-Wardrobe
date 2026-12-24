@@ -75,4 +75,6 @@
 - `outfits.js`: 옷 8벌과 캐릭터 그리기
 - `songs.js`: 곡 목록과 그룹별 옷
 
+파일을 고쳐 올린 뒤에도 옛 화면이 보이면 10분쯤 기다리거나 `Ctrl+Shift+R`로 새로고침하세요. `index.html`과 `app.js`의 `?v=3` 숫자를 함께 올리면 모두에게 바로 새 파일이 보입니다.
+
 몸 인식은 Google [MediaPipe Pose Landmarker](https://developers.google.com/edge/mediapipe/solutions/vision/pose_landmarker) (Apache-2.0)를 사용하며, 처음 켤 때 인터넷에서 내려받습니다.

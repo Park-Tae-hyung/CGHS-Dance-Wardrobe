@@ -1,5 +1,5 @@
-import { OUTFITS, byId, buildRig, drawDancer, demoPose, posePoints, drawSpark, paintStage } from './outfits.js';
-import { ARTISTS, MORE_ARTISTS, SPOTIFY_CLIENT_ID } from './songs.js';
+import { OUTFITS, byId, buildRig, drawDancer, demoPose, posePoints, drawSpark, paintStage } from './outfits.js?v=3';
+import { ARTISTS, MORE_ARTISTS, SPOTIFY_CLIENT_ID } from './songs.js?v=3';
 
 const $ = (s) => document.querySelector(s);
 const W = 1280, H = 720;
@@ -280,7 +280,7 @@ const builtIn = ARTISTS.flatMap((a) => a.songs.map((s) => ({ ...s, artist: a.nam
 const allOf = (a) => ({ title: '인기곡 전체', artist: a.name, outfit: a.outfit, uri: `spotify:artist:${a.artistId}` });
 const queue = () => [...builtIn, ...mine];
 const isTrack = (uri) => /:track:/.test(uri || '');
-let player, current = null, playing = false, wantPlay = false, pos = 0, dur = 0, dressedFor = '';
+let player, current = null, playing = false, wantPlay = false, startedAt = 0, dressedFor = '';
 
 // 검색: 띄어쓰기, 대소문자, 기호를 무시하고 곡 제목·한글 발음·그룹 이름에서 찾음
 const norm = (x) => (x || '').normalize('NFKC').replace(/[\u00c0-\u024f]/g, (c) => c.normalize('NFD')[0]).toLowerCase().replace(/[^0-9a-z가-힣ㄱ-ㅎㅏ-ㅣ]/g, '');
@@ -334,7 +334,7 @@ function sizeEmbed() { const f = document.querySelector('.player iframe'); if (f
 // 재생을 누르면 그 곡의 그룹에 맞춘 옷으로 바로 갈아입힘
 function play(s) {
   if (s.link) keep(s);
-  current = s; playing = false; wantPlay = true; pos = 0; dur = 0; dressedFor = ''; mark(); sizeEmbed();
+  current = s; playing = false; wantPlay = true; startedAt = performance.now(); dressedFor = ''; mark(); sizeEmbed();
   if (state.match && s.outfit) wear(s.outfit);
   if (!player) { note('Spotify 재생기를 아직 불러오지 못했습니다. 잠시 뒤 다시 눌러 주세요.'); return; }
   (player.loadEntity || player.loadUri).call(player, s.uri);
@@ -359,12 +359,12 @@ window.onSpotifyIframeApiReady = (api) => {
       if (state.match) wear((song || current)?.outfit);
     });
     c.addListener('playback_update', (e) => {
-      const d = e?.data || {};
-      if (typeof d.isPaused === 'boolean') setPlaying(!d.isPaused);
+      // 곡이 끝나면 Spotify 는 position 이 duration 과 같은 신호를 두 번 보냄 (isPaused 는 false 그대로)
+      const d = e?.data || {}, fresh = performance.now() - startedAt < 2500;
+      const ended = !fresh && d.duration > 0 && d.position >= d.duration - 60;
+      if (typeof d.isPaused === 'boolean') setPlaying(!d.isPaused && !ended);
       if (!d.isPaused && d.position > 0) wantPlay = false;
-      const ended = d.isPaused && dur > 0 && pos > dur - 1500 && (d.position === 0 || d.position >= dur - 1500);
-      if (ended) { pos = 0; dur = 0; if (state.autoNext && isTrack(current?.uri)) step(1); return; }
-      pos = d.position || 0; dur = d.duration || 0;
+      if (ended && state.autoNext && isTrack(current?.uri)) step(1);
     });
   });
 };
