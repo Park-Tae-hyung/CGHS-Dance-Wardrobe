@@ -1,5 +1,5 @@
-import { OUTFITS, byId, buildRig, drawDancer, demoPose, posePoints, drawSpark, paintStage } from './outfits.js?v=3';
-import { ARTISTS, MORE_ARTISTS, SPOTIFY_CLIENT_ID } from './songs.js?v=3';
+import { OUTFITS, byId, buildRig, drawDancer, demoPose, posePoints, drawSpark, paintStage } from './outfits.js?v=4';
+import { ARTISTS, MORE_ARTISTS, SPOTIFY_CLIENT_ID } from './songs.js?v=4';
 
 const $ = (s) => document.querySelector(s);
 const W = 1280, H = 720;
@@ -361,7 +361,9 @@ window.onSpotifyIframeApiReady = (api) => {
     c.addListener('playback_update', (e) => {
       // 곡이 끝나면 Spotify 는 position 이 duration 과 같은 신호를 두 번 보냄 (isPaused 는 false 그대로)
       const d = e?.data || {}, fresh = performance.now() - startedAt < 2500;
-      const ended = !fresh && d.duration > 0 && d.position >= d.duration - 60;
+      const atEnd = d.duration > 0 && d.position >= d.duration - 60, old = isTrack(current?.uri) && d.playingURI && d.playingURI !== current.uri;
+      if (fresh && (atEnd || old)) return; // 방금 넘어온 곡에 뒤늦게 도착한 앞 곡의 신호는 무시
+      const ended = atEnd;
       if (typeof d.isPaused === 'boolean') setPlaying(!d.isPaused && !ended);
       if (!d.isPaused && d.position > 0) wantPlay = false;
       if (ended && state.autoNext && isTrack(current?.uri)) step(1);
