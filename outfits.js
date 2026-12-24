@@ -1,6 +1,8 @@
-// 몸의 관절 위치(33개 점)를 받아 만화풍 옷을 그립니다.
-// 옷은 모두 이 프로젝트를 위해 새로 디자인했으며, 실제 무대 의상을 옮긴 것이 아닙니다.
-// 모든 옷은 긴소매이고, 치마 아래에는 항상 레깅스를 그립니다.
+// 룩북 의상 12벌을 캐릭터에게 입혀 그립니다.
+// 의상 이미지는 looks/ 에, 관절 위치와 조각 정보는 looks.js 에 있습니다.
+// 옷은 캐릭터만 입습니다. 카메라에 찍힌 사람의 모습이나 옷은 바꾸지 않습니다.
+// 민소매나 짧은 옷에는 긴소매 속옷과 레깅스(under)를 받쳐 입습니다.
+import { LOOKS } from './looks.js?v=6';
 
 export const INK = '#24164a';
 const TAU = Math.PI * 2;
@@ -64,6 +66,138 @@ export function buildRig(p) {
   return { p, u, neck, hip, down, side, torso, front, turn, a, b, head: headC, tilt, look };
 }
 
+// ---------- 의상 12벌 ----------
+// under: [소매, 레깅스, 속옷] 색, stage: [어두운색, 중간색, 밝은색], pal: 반짝이 색
+const O = (id, group, song, under, stage, spark, pal) => ({ id, group, song, name: song, under, stage, spark, pal: { a: pal[0], b: pal[1], s: pal[2], l: pal[3] || pal[1] } });
+export const OUTFITS = [
+  O('love-dive', '아이브', 'LOVE DIVE', ['#23263c', '#2c3050', '#23263c'], ['#7b8fd0', '#aebcf0', '#fff0b8'], 'heart', ['#23263c', '#d3202f', '#ffffff']),
+  O('i-am', '아이브', 'I AM', ['#2a2a2e', '#2a2a30', '#1d1d20'], ['#8d7bc4', '#c3b4ee', '#fff6de'], 'star', ['#ffffff', '#f3ecff', '#ffffff']),
+  O('wannabe', '있지', 'WANNABE', ['#38353a', '#38353c', '#2b292c'], ['#c9803a', '#f3b562', '#fff1b8'], 'bolt', ['#d3202f', '#d3202f', '#ffe14d']),
+  O('loco', '있지', 'LOCO', ['#3a363c', '#5d7fa6', '#2b292c'], ['#c05a6c', '#f0a0a8', '#ffeec4'], 'heart', ['#e3202f', '#e3202f', '#ffffff']),
+  O('kill-this-love', '블랙핑크', 'Kill This Love', ['#55555c', '#e6dfd2', '#3a3a40'], ['#a8577c', '#ea9abd', '#ffe3ee'], 'star', ['#c9ccd6', '#e9ecf4', '#ffffff']),
+  O('how-you-like-that', '블랙핑크', 'How You Like That', ['#f0b3c0', '#2f2a33', '#f1e6d4'], ['#5d8f86', '#a6d6c6', '#ffe9ef'], 'petal', ['#ff8fb0', '#ff8fb0', '#ffe3ea']),
+  O('love-attack', '리센느', 'LOVE ATTACK', ['#ffd6e6', '#4a3a48', '#d42a72'], ['#8c78c8', '#d2c0f6', '#fff3b8'], 'heart', ['#ff4f97', '#ff4f97', '#ffffff']),
+  O('glow-up', '리센느', 'Glow Up', ['#a9bce8', '#f5efe8', '#a9bce8'], ['#6f9fd8', '#b5d4f8', '#fff5c4'], 'flower', ['#ffffff', '#ffffff', '#ffd45e']),
+  O('i-do-me', '키키', 'I DO ME', ['#b3121c', '#6b4a3c', '#a81019'], ['#5e9c4c', '#aede82', '#fff6b0'], 'flower', ['#ffffff', '#ffffff', '#ffc93c']),
+  O('404-new-era', '키키', '404 (New Era)', ['#c9c9ce', '#e2187c', '#b4b4ba'], ['#3f8fb4', '#8fd6ec', '#fff0a8'], 'bolt', ['#ff7a3d', '#ff7a3d', '#ffe14d']),
+  O('sticky', '키스오브라이프', 'Sticky', ['#f7f8fd', '#27418f', '#f7f8fd'], ['#d98a3d', '#ffc67a', '#fff4c8'], 'star', ['#2f62e0', '#2f62e0', '#ffffff']),
+  O('midas-touch', '키스오브라이프', 'Midas Touch', ['#3a3036', '#352f36', '#2b2529'], ['#a98a3c', '#ecd07e', '#fff6d2'], 'coin', ['#ffc93c', '#ffc93c', '#ffffff']),
+];
+export const byId = Object.fromEntries(OUTFITS.map((o) => [o.id, o]));
+export const thumb = (id) => `looks/${id}-s.webp`;
+
+// ---------- 의상 이미지를 관절에 맞춰 휘기 ----------
+// 의상을 작은 격자로 나누고, 격자점마다 가까운 뼈(몸통, 위팔, 아래팔, 허벅지, 종아리, 발)를 따라 움직임
+const SW = 1024, SH = 1536;
+const ramp = (x, a, b) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
+const meshes = {};
+function mesh(id) {
+  if (meshes[id]) return meshes[id];
+  const L = LOOKS[id], cx = L.cx, sw = 2 * (cx - L.S[0]), out = {}, wide = !!L.parts.sl;
+  for (const [name, part] of Object.entries(L.parts)) {
+    const [x0, y0, x1, y1] = part.r, [nx, ny] = part.n, bits = BigInt('0x' + part.m).toString(2).slice(1), at = new Map(), pts = [], tri = [];
+    const vert = (c, r) => {
+      const k = r * (nx + 1) + c; if (at.has(k)) return at.get(k);
+      const x = x0 + ((x1 - x0) * c) / nx, y = y0 + ((y1 - y0) * r) / ny, w = weigh(name, x, y, L, cx, sw);
+      const u0 = (name[0] === 's' ? SW : 0) + x; pts.push({ x, y, u: u0 / (wide ? 2 * SW : SW), v: y / SH, w }); at.set(k, pts.length - 1); return pts.length - 1;
+    };
+    for (let r = 0; r < ny; r++) for (let c = 0; c < nx; c++) if (bits[r * nx + c] === '1') { const a = vert(c, r), b = vert(c + 1, r), d = vert(c, r + 1), e = vert(c + 1, r + 1); tri.push(a, b, d, b, e, d); }
+    out[name] = { pts, tri };
+  }
+  return (meshes[id] = { parts: out, L, cx, sw });
+}
+// 격자점 하나가 어느 뼈를 얼마나 따라갈지: [뼈, 비율, ...], h 는 치맛단 쪽일수록 1
+function weigh(name, x, y, L, cx, sw) {
+  if (name === 'sl' || name === 'sr') {
+    const S = name === 'sl' ? L.S : [2 * cx - L.S[0], L.S[1]], E = name === 'sl' ? L.E : [2 * cx - L.E[0], L.E[1]], dx = E[0] - S[0], dy = E[1] - S[1], l2 = dx * dx + dy * dy;
+    const t = ((x - S[0]) * dx + (y - S[1]) * dy) / l2, k = L.short ? 0 : ramp(t, 0.82, 1.18), s = name[1];
+    return { b: ['u' + s, 1 - k, 'w' + s, k], h: 0 };
+  }
+  if (name === 'body') {
+    if (y <= L.H || L.crotch) return { b: ['b', 1], h: 0 };
+    const h = clamp((y - L.H) / (L.hem - L.H), 0, 1), f = clamp((x - (cx - 0.3 * sw)) / (0.6 * sw), 0, 1), k = 0.72 * h * (2 - h);
+    return { b: ['b', 1 - k, 'tl', k * (1 - f), 'tr', k * f], h: h * h };
+  }
+  const s = name[1], leg = [];
+  let pel = 0;
+  if (L.crotch) { const side = clamp(Math.abs(x - cx) / (0.3 * sw), 0, 1); pel = 1 - Math.max(ramp(y, L.H, L.crotch) * side, ramp(y, L.crotch, L.crotch + 0.16 * sw)); }
+  const knee = L.crotch ? ramp(y, L.K[1] - 0.28 * sw, L.K[1] + 0.28 * sw) : 1, foot = L.shoe ? 1 : ramp(y, L.A[1] - 0.06 * sw, L.A[1] + 0.14 * sw);
+  leg.push('b', pel, 't' + s, (1 - pel) * (1 - knee), 'c' + s, (1 - pel) * knee * (1 - foot), 'f' + s, (1 - pel) * knee * foot);
+  return { b: leg, h: 0 };
+}
+// 원본 뼈(P→Q)를 화면의 뼈(p→q)로 옮기는 변환
+function bone(P, Q, p, q, ws, along) {
+  const D = v(Q[0] - P[0], Q[1] - P[1]), l0 = len(D), d0 = v(D.x / l0, D.y / l0), n0 = perp(d0), d = sub(q, p), l1 = len(d), d1 = l1 > 0.5 ? v(d.x / l1, d.y / l1) : v(0, 1), n1 = perp(d1), ls = along ?? l1 / l0;
+  const a = d1.x * ls * d0.x + n1.x * ws * n0.x, c = d1.x * ls * d0.y + n1.x * ws * n0.y, b = d1.y * ls * d0.x + n1.y * ws * n0.x, e = d1.y * ls * d0.y + n1.y * ws * n0.y;
+  return [a, c, p.x - a * P[0] - c * P[1], b, e, p.y - b * P[0] - e * P[1]];
+}
+function bones(rig, M) {
+  const { L, cx, sw } = M, ws = rig.u / sw, w = Math.max(rig.turn, 0.6), F = (q) => [2 * cx - q[0], q[1]], hx = 0.27 * sw, out = {};
+  const N = [cx, L.S[1]], H = [cx, L.H], D = rig.down, S = rig.side, ls = rig.torso / (L.H - L.S[1]);
+  out.b = bone(N, H, rig.neck, rig.hip, ws * w, ls);
+  for (const [s, m, f] of [['l', rig.a, (q) => q], ['r', rig.b, F]]) {
+    const P = f(L.S), E = f(L.E), W = f(L.W), K = f(L.K), A = f(L.A), hp = f([cx - hx, L.H]);
+    out['u' + s] = bone(P, E, m.s, m.e, ws); out['w' + s] = bone(E, W, m.e, m.w, ws);
+    out['t' + s] = bone(hp, K, m.h, m.k, ws); out['c' + s] = bone(K, A, m.k, m.a, ws);
+    const down = unit(add(D, unit(sub(m.a, m.k)))); out['f' + s] = bone(A, [A[0], L.F], m.a, add(m.a, down, 10), ws, ws);
+  }
+  return out;
+}
+const gpu = (() => {
+  const cv = document.createElement('canvas'); cv.width = 1280; cv.height = 720;
+  const gl = cv.getContext('webgl2', { antialias: true, premultipliedAlpha: true }); if (!gl) return null;
+  const sh = (t, s) => { const x = gl.createShader(t); gl.shaderSource(x, s); gl.compileShader(x); return x; };
+  const p = gl.createProgram();
+  gl.attachShader(p, sh(gl.VERTEX_SHADER, '#version 300 es\nin vec4 a;out vec2 t;void main(){t=a.zw;gl_Position=vec4(a.x/640.-1.,1.-a.y/360.,0.,1.);}'));
+  gl.attachShader(p, sh(gl.FRAGMENT_SHADER, '#version 300 es\nprecision mediump float;in vec2 t;uniform sampler2D s;out vec4 o;void main(){o=texture(s,t);}'));
+  gl.linkProgram(p); if (!gl.getProgramParameter(p, gl.LINK_STATUS)) return null;
+  gl.useProgram(p); gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer()); const l = gl.getAttribLocation(p, 'a'); gl.enableVertexAttribArray(l); gl.vertexAttribPointer(l, 4, gl.FLOAT, false, 0, 0);
+  gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); gl.viewport(0, 0, 1280, 720); gl.clearColor(0, 0, 0, 0);
+  return { cv, gl };
+})();
+const pics = {};
+function picture(id) {
+  if (pics[id]) return pics[id];
+  const p = (pics[id] = { ready: false, img: new Image() });
+  p.img.onload = () => {
+    if (gpu) { const { gl } = gpu; p.tex = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, p.tex); gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, p.img); gl.generateMipmap(gl.TEXTURE_2D);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE); }
+    p.ready = true;
+  };
+  p.img.onerror = () => { setTimeout(() => { delete pics[id]; }, 4000); };
+  p.img.src = `looks/${id}.webp?v=6`; return p;
+}
+export function preload(ids = OUTFITS.map((o) => o.id)) { ids.forEach(picture); }
+export const loaded = (id) => picture(id).ready;
+
+function drape(ctx, id, names, B, sway) {
+  const pic = picture(id); if (!pic.ready) return;
+  const M = mesh(id), buf = [];
+  for (const name of names) {
+    const part = M.parts[name]; if (!part) continue;
+    const pos = part.pts.map(({ x, y, w }) => {
+      let X = 0, Y = 0; const b = w.b;
+      for (let i = 0; i < b.length; i += 2) { const k = b[i + 1]; if (!k) continue; const m = B[b[i]]; X += k * (m[0] * x + m[1] * y + m[2]); Y += k * (m[3] * x + m[4] * y + m[5]); }
+      return [X + sway.x * w.h * 0.8, Y + sway.y * w.h * 0.6];
+    });
+    for (const i of part.tri) buf.push(pos[i][0], pos[i][1], part.pts[i].u, part.pts[i].v);
+  }
+  if (!buf.length) return;
+  if (gpu && pic.tex) {
+    const { gl, cv } = gpu, T = ctx.getTransform();
+    gl.clear(gl.COLOR_BUFFER_BIT); gl.bindTexture(gl.TEXTURE_2D, pic.tex); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(buf), gl.STREAM_DRAW); gl.drawArrays(gl.TRIANGLES, 0, buf.length / 4);
+    let x0 = 1280, y0 = 720, x1 = 0, y1 = 0; for (let i = 0; i < buf.length; i += 4) { x0 = Math.min(x0, buf[i]); x1 = Math.max(x1, buf[i]); y0 = Math.min(y0, buf[i + 1]); y1 = Math.max(y1, buf[i + 1]); }
+    x0 = Math.max(0, Math.floor(x0) - 1); y0 = Math.max(0, Math.floor(y0) - 1); const w = Math.min(1280, Math.ceil(x1) + 1) - x0, h = Math.min(720, Math.ceil(y1) + 1) - y0;
+    ctx.setTransform(T); if (w > 0 && h > 0) ctx.drawImage(cv, x0, y0, w, h, x0, y0, w, h); return;
+  }
+  const iw = pic.img.width, ih = pic.img.height; // WebGL2 가 없을 때: 삼각형을 하나씩 그림
+  for (let i = 0; i < buf.length; i += 12) {
+    const [x0, y0, u0, v0, x1, y1, u1, v1, x2, y2, u2, v2] = buf.slice(i, i + 12), U0 = u0 * iw, V0 = v0 * ih, U1 = u1 * iw - U0, V1 = v1 * ih - V0, U2 = u2 * iw - U0, V2 = v2 * ih - V0, det = U1 * V2 - U2 * V1; if (!det) continue;
+    const a = ((x1 - x0) * V2 - (x2 - x0) * V1) / det, c = ((x2 - x0) * U1 - (x1 - x0) * U2) / det, b = ((y1 - y0) * V2 - (y2 - y0) * V1) / det, d = ((y2 - y0) * U1 - (y1 - y0) * U2) / det, gx = (x0 + x1 + x2) / 3, gy = (y0 + y1 + y2) / 3, g = (x, y) => [gx + (x - gx) * 1.06, gy + (y - gy) * 1.06];
+    ctx.save(); ctx.beginPath(); ctx.moveTo(...g(x0, y0)); ctx.lineTo(...g(x1, y1)); ctx.lineTo(...g(x2, y2)); ctx.closePath(); ctx.clip(); ctx.transform(a, b, c, d, x0 - a * U0 - c * V0, y0 - b * U0 - d * V0); ctx.drawImage(pic.img, 0, 0); ctx.restore();
+  }
+}
+
 // ---------- 그리기 도구 ----------
 class Pen {
   constructor(ctx, rig, pal, sway) {
@@ -119,11 +253,6 @@ class Pen {
     }
     return q;
   }
-  // 끝이 잘린 통(바짓단, 소맷부리용)
-  cuff(from, to, t0, t1, w0, w1) {
-    const n = perp(unit(sub(to, from))), a = mix(from, to, t0), b = mix(from, to, t1), u = this.u;
-    return this.poly([add(a, n, w0 * u), add(b, n, w1 * u), add(b, n, -w1 * u), add(a, n, -w0 * u)]);
-  }
   star(p, r, color, outline = true, points = 5, rot = 0, inner = 0.46) {
     const pts = [];
     for (let i = 0; i < points * 2; i++) {
@@ -138,13 +267,6 @@ class Pen {
     for (let i = 0; i < n; i++) { const a = rot + (i * TAU) / n, x = p.x + Math.cos(a) * R * 0.55, y = p.y + Math.sin(a) * R * 0.55; q.moveTo(x + R * 0.5, y); q.arc(x, y, R * 0.5, 0, TAU); }
     this.ink(q, petal, 0.7); this.dot(p, r * 0.34, heart);
   }
-  rose(p, r, c1, c2) {
-    this.dot(p, r, c1, true);
-    const { ctx } = this;
-    ctx.strokeStyle = c2; ctx.lineWidth = this.lw * 0.9; ctx.beginPath();
-    for (let a = 0; a < TAU * 2.1; a += 0.3) { const k = r * this.u * 0.8 * (1 - a / (TAU * 2.3)); ctx.lineTo(p.x + Math.cos(a) * k, p.y + Math.sin(a) * k); }
-    ctx.stroke();
-  }
   heart(p, r, color) {
     const R = r * this.u, q = new Path2D();
     q.moveTo(p.x, p.y + R * 0.9);
@@ -153,388 +275,16 @@ class Pen {
     this.ink(q, color, 0.7);
   }
 
-  // ----- 옷 조각 -----
-  arm(m, w, fill, deco) {
-    const q = this.tube([m.s, m.e, m.w], w);
-    this.ink(q, fill);
-    if (deco) this.inside(q, deco);
-  }
-  arms(w, fill, deco) { for (const m of [this.r.a, this.r.b]) this.arm(m, w, fill, deco && ((c) => deco(m, c))); }
-  legs(w, fill, deco) {
-    for (const m of [this.r.a, this.r.b]) {
-      const q = this.tube([m.h, m.k, m.a], w);
-      this.ink(q, fill);
-      if (deco) this.inside(q, (c) => deco(m, c));
-    }
-  }
-  shoes(fill, sole, big = 1, boot = 0) {
-    for (const m of [this.r.a, this.r.b]) {
-      if (boot) this.ink(this.cuff(m.k, m.a, 1 - boot, 1.04, 0.17 * big, 0.14 * big), fill);
-      const s = this.tube([add(m.a, this.r.down, this.u * 0.05), m.f], [0.15 * big, 0.13 * big]);
-      this.ink(s, sole);
-      const top = this.tube([m.a, mix(m.a, m.f, 0.85)], [0.135 * big, 0.105 * big]);
-      this.ctx.fillStyle = fill; this.ctx.fill(top);
-    }
-  }
-  // 웃옷 몸판. hem: 밑단 위치, flare: 밑단 너비
-  body({ hem = 1.08, flare = 0.86, waist = 0.8, neckW = 0.3, shoulder = 1.12 } = {}) {
-    const { a, b, u } = { a: this.r.a, b: this.r.b, u: this.u };
-    const up = this.r.down;
-    const sa = add(add(a.s, this.r.side, (shoulder - 1) * 0.5 * u), up, -0.06 * u);
-    const sb = add(add(b.s, this.r.side, -(shoulder - 1) * 0.5 * u), up, -0.06 * u);
-    const q = new Path2D(), g = (p) => [p.x, p.y];
-    q.moveTo(...g(this.at(-neckW, -0.1)));
-    q.lineTo(...g(sa));
-    q.quadraticCurveTo(...g(add(sa, up, 0.2 * u)), ...g(this.at(-waist, 0.55)));
-    q.quadraticCurveTo(...g(this.at(-waist, 0.8)), ...g(this.at(-flare, hem)));
-    q.quadraticCurveTo(...g(this.at(0, hem + 0.05)), ...g(this.at(flare, hem)));
-    q.quadraticCurveTo(...g(this.at(waist, 0.8)), ...g(this.at(waist, 0.55)));
-    q.quadraticCurveTo(...g(add(sb, up, 0.2 * u)), ...g(sb));
-    q.lineTo(...g(this.at(neckW, -0.1)));
-    q.quadraticCurveTo(...g(this.at(0, 0.02)), ...g(this.at(-neckW, -0.1)));
-    q.closePath();
-    return q;
-  }
-  // 치마. 허벅지를 따라가고, 춤추면 흔들립니다. 반환: {path, hem 점들}
-  skirt({ top = 0.82, length = 0.7, flare = 0.42, waist = 0.62, wave = 0 } = {}) {
-    const { a, b, side } = this.r, u = this.u;
-    const wA = this.at(-waist, top), wB = this.at(waist, top);
-    const sw = this.sway;
-    const hA = add(add(mix(a.h, a.k, length), side, flare * u), sw, 1);
-    const hB = add(add(mix(b.h, b.k, length), side, -flare * u), sw, 1);
-    const n = 9, hem = [];
-    const mid = add(mix(hA, hB, 0.5), this.r.down, u * 0.14);
-    for (let i = 0; i <= n; i++) {
-      const t = i / n, q = mix(mix(hA, mid, t), mix(mid, hB, t), t);
-      hem.push(add(q, this.r.down, wave * u * (i % 2 ? 1 : -0.2)));
-    }
-    const q = new Path2D();
-    q.moveTo(wA.x, wA.y); q.lineTo(hem[0].x, hem[0].y);
-    for (let i = 1; i <= n; i++) {
-      if (wave) { const c = add(mix(hem[i - 1], hem[i], 0.5), this.r.down, u * wave * 1.2); q.quadraticCurveTo(c.x, c.y, hem[i].x, hem[i].y); } else q.lineTo(hem[i].x, hem[i].y);
-    }
-    q.lineTo(wB.x, wB.y); q.closePath();
-    return { path: q, hem, wA, wB };
-  }
-  pleats(s, color, from = 0, w = 1) { const n = s.hem.length - 1; for (let i = 1; i < n; i++) this.line([mix(mix(s.wA, s.wB, i / n), s.hem[i], from), s.hem[i]], color, w); }
-  hemBand(s, t0, t1, color) {
-    const n = s.hem.length - 1, up = [], dn = [];
-    s.hem.forEach((h, i) => { const w = mix(s.wA, s.wB, i / n); up.push(mix(w, h, t0)); dn.unshift(mix(w, h, t1)); });
-    this.ctx.fillStyle = color; this.ctx.fill(this.poly([...up, ...dn]));
-  }
   // 머리 위 소품 좌표: x -1~1, y -1(정수리)~1(턱)
   hd(x, y) {
     const { head, tilt } = this.r, R = this.headR, c = Math.cos(tilt), s = Math.sin(tilt);
     const px = x * R, py = y * R;
     return v(head.x + px * c - py * s, head.y + px * s + py * c);
   }
-  ribbon(p, size, color, ang = 0) {
-    const { u } = this, d = v(Math.cos(ang), Math.sin(ang)), n = perp(d), S = size * u;
-    for (const k of [1, -1]) this.ink(this.blob([p, add(add(p, d, k * S), n, -S * 0.7), add(add(p, d, k * S * 1.15), n, S * 0.6)]), color, 0.7);
-    this.dot(p, size * 0.3, color, true);
-  }
 }
 
-// ---------- 옷 8벌 ----------
-export const OUTFITS = [
-  {
-    id: 'star', name: '별자리 재킷', mood: '반짝이고 당당하게', spark: 'star', stage: ['#1f2a6b', '#6a7be0', '#ffd66b'],
-    palettes: [
-      { a: '#2c3f9e', b: '#ffd66b', s: '#f4f0ff', l: '#1f2a6b', k: '#ffffff' },
-      { a: '#f6f1ff', b: '#e8a93a', s: '#2c3f9e', l: '#3a2a6b', k: '#2c3f9e' },
-      { a: '#7b2d6d', b: '#ffd66b', s: '#fbe3f1', l: '#43204a', k: '#ffffff' },
-      { a: '#1d6b72', b: '#ffe08a', s: '#e2fbf5', l: '#15414a', k: '#ffffff' },
-    ],
-    draw(d) {
-      const { c, r } = d;
-      d.legs([0.17, 0.13, 0.11], c.l);
-      d.shoes(c.k, c.b, 1.05, 0.35);
-      const s = d.skirt({ length: 0.62, flare: 0.36, waist: 0.66 });
-      d.ink(s.path, c.s);
-      d.inside(s.path, () => { d.hemBand(s, 0.84, 0.92, c.b); d.pleats(s, 'rgba(36,22,74,.28)', 0.15); });
-      const q = d.body({ hem: 0.98, flare: 0.74, waist: 0.74 });
-      d.ink(q, c.a);
-      d.inside(q, () => {
-        if (r.front) {
-          const pts = [[-0.62, 0.2], [-0.3, 0.36], [-0.48, 0.58], [-0.18, 0.76]].map(([x, y]) => d.at(x, y));
-          d.line(pts, c.b, 0.6); pts.forEach((p, i) => d.star(p, i % 2 ? 0.045 : 0.07, c.b, false, 4, 0, 0.3));
-          d.line([d.at(0.08, 0), d.at(0.08, 1.1)], INK, 0.8);
-          [0.24, 0.44, 0.64, 0.84].forEach((y) => { d.dot(d.at(0.2, y), 0.032, c.b, true); d.dot(d.at(0.46, y), 0.032, c.b, true); });
-        } else {
-          const pts = [[-0.4, 0.2], [0.05, 0.28], [0.36, 0.5], [0.05, 0.62], [-0.3, 0.8]].map(([x, y]) => d.at(x, y));
-          d.line(pts, c.b, 0.7); pts.forEach((p) => d.star(p, 0.08, c.b, false, 4, 0, 0.3));
-        }
-        d.line([d.at(-0.9, 0.93), d.at(0, 0.98), d.at(0.9, 0.93)], c.b, 1.6);
-      });
-      d.arms([0.17, 0.13, 0.12], c.a, (m) => { d.ctx.fillStyle = c.b; d.ctx.fill(d.cuff(m.e, m.w, 0.72, 0.82, 0.2, 0.2)); });
-      for (const m of [r.a, r.b]) d.star(add(m.s, r.down, -0.02 * d.u), 0.16, c.b, true, 5, m.sgn * 0.2);
-      d.ink(d.poly([d.at(-0.36, -0.13), d.at(0.36, -0.13), d.at(0.3, 0.06), d.at(-0.3, 0.06)]), c.b, 0.8);
-    },
-    hat(d) { d.star(d.hd(0.72, -0.72), 0.13, d.c.b, true, 5, 0.3); d.star(d.hd(0.98, -0.3), 0.07, d.c.b, true, 5, -0.2); },
-  },
-  {
-    id: 'bolt', name: '번개 바람막이', mood: '자유롭고 힘차게', spark: 'bolt', stage: ['#0d6b5f', '#22c9a5', '#ffe94a'],
-    palettes: [
-      { a: '#ff6a3d', b: '#2447d8', s: '#ffe94a', l: '#3a4152', k: '#ffffff' },
-      { a: '#22c9a5', b: '#5a2ad6', s: '#ffe94a', l: '#e8ecf5', k: '#ff6a3d' },
-      { a: '#ffe94a', b: '#ff4f8b', s: '#ffffff', l: '#2b3a67', k: '#22c9a5' },
-      { a: '#53b6ff', b: '#ff6a3d', s: '#ffffff', l: '#4a3a2e', k: '#ffe94a' },
-    ],
-    draw(d) {
-      const { c, r } = d;
-      d.legs([0.24, 0.23, 0.2], c.l, (m) => d.line([add(m.h, r.side, m.sgn * 0.13 * d.u), add(m.k, r.side, m.sgn * 0.13 * d.u), add(m.a, r.side, m.sgn * 0.12 * d.u)], c.s, 1.3));
-      for (const m of [r.a, r.b]) { d.ink(d.cuff(m.h, m.k, 0.62, 0.98, 0.17, 0.17), c.l, 0.6); d.line([add(mix(m.h, m.k, 0.7), r.side, -0.15 * d.u), add(mix(m.h, m.k, 0.7), r.side, 0.15 * d.u)], INK, 0.7); }
-      d.shoes(c.k, c.b, 1.3);
-      const q = d.body({ hem: 1.16, flare: 0.96, waist: 0.98, shoulder: 1.2 });
-      d.ink(q, c.a);
-      d.inside(q, (g) => {
-        g.fillStyle = c.b; g.fill(d.poly([d.at(-1.5, -0.3), d.at(1.5, -0.3), d.at(1.5, 0.22), d.at(-1.5, 0.62)]));
-        g.fillStyle = c.s; g.fill(d.poly([d.at(-1.5, 0.56), d.at(1.5, 0.16), d.at(1.5, 0.26), d.at(-1.5, 0.68)]));
-        if (r.front) d.line([d.at(0, -0.1), d.at(0, 1.3)], INK, 0.9);
-        const bolt = d.poly([[0.28, 0.42], [0.62, 0.42], [0.46, 0.62], [0.66, 0.62], [0.22, 0.98], [0.36, 0.7], [0.18, 0.7]].map(([x, y]) => d.at(x, y)));
-        d.ink(bolt, c.s, 0.6);
-        d.line([d.at(-1.2, 1.06), d.at(0, 1.11), d.at(1.2, 1.06)], INK, 0.7);
-      });
-      d.arms([0.21, 0.19, 0.14], c.a, (m, g) => { g.fillStyle = c.b; g.fill(d.cuff(m.e, m.w, 0.1, 0.55, 0.3, 0.3)); d.line([m.s, m.e, m.w], c.s, 1.6); });
-      d.ink(d.blob([d.at(-0.46, -0.16), d.at(0.46, -0.16), d.at(0.42, 0.1), d.at(-0.42, 0.1)]), c.b, 0.8);
-    },
-    hat(d) {
-      const { c } = d;
-      d.ink(d.blob([d.hd(-1.35, -0.28), d.hd(-0.9, -0.66), d.hd(0.9, -0.66), d.hd(1.35, -0.28), d.hd(0, -0.2)]), c.b);
-      d.ink(d.blob([d.hd(-0.95, -0.5), d.hd(-0.9, -1.4), d.hd(0.9, -1.4), d.hd(0.95, -0.5)]), c.a);
-      d.line([d.hd(-0.82, -0.66), d.hd(0.82, -0.66)], c.s, 2);
-    },
-  },
-  {
-    id: 'rose', name: '밤장미 라이더', mood: '강렬하고 멋지게', spark: 'petal', stage: ['#2a1030', '#a3275f', '#ff8fbd'],
-    palettes: [
-      { a: '#2a2333', b: '#ff5c9e', s: '#ffd3e4', l: '#352c40', k: '#1c1723' },
-      { a: '#ff7fb2', b: '#2a2333', s: '#ffffff', l: '#2a2333', k: '#2a2333' },
-      { a: '#3b2b5c', b: '#ff5c9e', s: '#ffe0ec', l: '#2a2040', k: '#1c1723' },
-      { a: '#f7e9f0', b: '#d62f72', s: '#2a2333', l: '#3a2b3b', k: '#2a2333' },
-    ],
-    draw(d) {
-      const { c, r } = d;
-      d.legs([0.22, 0.2, 0.21], c.l, (m) => d.line([add(m.h, r.side, m.sgn * 0.12 * d.u), add(m.k, r.side, m.sgn * 0.11 * d.u), add(m.a, r.side, m.sgn * 0.12 * d.u)], c.b, 2.4));
-      d.shoes(c.k, c.b, 1.15);
-      const q = d.body({ hem: 1.06, flare: 0.8, waist: 0.8, shoulder: 1.22 });
-      d.ink(q, c.a);
-      d.inside(q, (g) => {
-        if (r.front) {
-          g.fillStyle = c.s; g.fill(d.poly([d.at(-0.3, -0.2), d.at(0.3, -0.2), d.at(0.02, 0.42)]));
-          d.line([d.at(0.02, 0.42), d.at(-0.3, 1.2)], c.b, 1.6);
-          d.line([d.at(0.28, 0.66), d.at(0.62, 0.6)], c.b, 1.2);
-        } else d.rose(d.at(0, 0.45), 0.24, c.b, INK);
-        d.line([d.at(-0.95, 0.94), d.at(0, 0.99), d.at(0.95, 0.94)], c.b, 1.8);
-      });
-      if (r.front) {
-        d.ink(d.poly([d.at(-0.34, -0.12), d.at(-0.62, 0.14), d.at(-0.36, 0.18), d.at(0.0, 0.46)]), c.a, 0.7);
-        d.ink(d.poly([d.at(0.34, -0.12), d.at(0.64, 0.14), d.at(0.38, 0.2), d.at(0.04, 0.46)]), c.a, 0.7);
-      }
-      d.arms([0.19, 0.15, 0.13], c.a, (m) => { d.line([mix(m.e, m.w, 0.5), mix(m.e, m.w, 1.1)], c.b, 1.4); d.line([mix(m.s, m.e, 0.3), mix(m.s, m.e, 0.5)], c.b, 1); });
-      const sh = r.a.s;
-      d.rose(add(sh, r.side, 0.02 * d.u), 0.13, c.b, INK);
-      d.rose(add(add(sh, r.side, -0.17 * d.u), r.down, 0.08 * d.u), 0.09, c.s, c.b);
-      // 허리 리본: 춤추면 길게 날립니다
-      const w = d.at(0.72, 0.96), t1 = add(add(w, r.down, 0.42 * d.u), d.sway, 1.1), t2 = add(add(w, r.down, 0.85 * d.u), d.sway, 2.1);
-      d.ink(d.tube([w, t1, t2], [0.045, 0.05, 0.07]), c.b, 0.8);
-    },
-    hat(d) { d.rose(d.hd(0.84, -0.56), 0.11, d.c.b, INK); d.rose(d.hd(0.98, -0.16), 0.07, d.c.s, d.c.b); },
-  },
-  {
-    id: 'scent', name: '향기 꽃잎 드레스', mood: '맑고 산뜻하게', spark: 'flower', stage: ['#8f7fd6', '#d9c8ff', '#fff3b8'],
-    palettes: [
-      { a: '#e9ddff', b: '#b79cf2', s: '#fff3b8', l: '#f7f3ff', k: '#b79cf2' },
-      { a: '#d5f5e6', b: '#7fcfae', s: '#ffd9e8', l: '#f3fffa', k: '#7fcfae' },
-      { a: '#ffe1ea', b: '#ff9dbb', s: '#fff3b8', l: '#fff6f9', k: '#ff9dbb' },
-      { a: '#d8ecff', b: '#86b8f0', s: '#fff3b8', l: '#f2f9ff', k: '#86b8f0' },
-    ],
-    draw(d) {
-      const { c, r } = d;
-      d.legs([0.16, 0.12, 0.1], c.l);
-      d.shoes(c.k, c.s, 0.95);
-      const s3 = d.skirt({ length: 0.92, flare: 0.62, waist: 0.6, wave: 0.07 }); d.ink(s3.path, c.b);
-      const s2 = d.skirt({ length: 0.62, flare: 0.5, waist: 0.6, wave: 0.07 }); d.ink(s2.path, c.a);
-      const s1 = d.skirt({ length: 0.32, flare: 0.36, waist: 0.6, wave: 0.06 }); d.ink(s1.path, c.s);
-      const q = d.body({ hem: 0.9, flare: 0.6, waist: 0.68, shoulder: 1.05 });
-      d.ink(q, c.a);
-      d.inside(q, () => { for (let y = 0.3; y < 0.9; y += 0.17) for (let x = -0.6; x <= 0.61; x += 0.3) d.dot(d.at(x + ((y * 10) % 3 > 1.5 ? 0.15 : 0), y), 0.022, c.b); });
-      d.arms([0.16, 0.13, 0.17], c.l, (m, g) => { g.fillStyle = c.b; g.fill(d.cuff(m.e, m.w, 0.86, 1.4, 0.3, 0.3)); });
-      for (const m of [r.a, r.b]) { const p = mix(m.s, m.e, 0.14); d.dot(p, 0.225, c.a, true); d.line([add(p, r.down, -0.12 * d.u), add(p, r.down, 0.12 * d.u)], c.b, 0.9); }
-      d.ink(d.blob([d.at(-0.4, -0.14), d.at(-0.42, 0.14), d.at(0, 0.18), d.at(0.42, 0.14), d.at(0.4, -0.14), d.at(0, -0.06)]), c.s, 0.8);
-      if (r.front) d.flower(d.at(0, 0.22), 0.1, c.b, c.s); else { d.ribbon(d.at(0, 0.86), 0.24, c.s); }
-      d.line([d.at(-0.6, 0.86), d.at(0, 0.91), d.at(0.6, 0.86)], c.b, 2.2);
-    },
-    hat(d) { const { c } = d; [-0.86, -0.46, 0, 0.46, 0.86].forEach((x, i) => d.flower(d.hd(x, -0.42 - Math.sqrt(1 - x * x) * 0.55), i === 2 ? 0.12 : 0.095, i % 2 ? c.s : c.b, i % 2 ? c.b : c.s, 5, i)); },
-  },
-  {
-    id: 'picnic', name: '들판 소풍 니트', mood: '엉뚱하고 발랄하게', spark: 'leaf', stage: ['#2f8f4e', '#a8e06c', '#fff06a'],
-    palettes: [
-      { a: '#7ac74f', b: '#ffffff', s: '#ff7a59', l: '#ffcf3f', k: '#ff7a59', p: '#3d7fd9' },
-      { a: '#ffcf3f', b: '#fff7e0', s: '#4aa3df', l: '#ff7a59', k: '#7ac74f', p: '#d9534a' },
-      { a: '#ff9ecb', b: '#ffffff', s: '#59b37a', l: '#6bb7ff', k: '#ffcf3f', p: '#7b5bd1' },
-      { a: '#8fb8ff', b: '#fffbe6', s: '#ffb347', l: '#7ac74f', k: '#ffffff', p: '#e0628f' },
-    ],
-    draw(d) {
-      const { c, r } = d;
-      d.legs([0.15, 0.125, 0.115], c.l, (m, g) => { g.fillStyle = c.b; for (let t = 0.1; t < 1; t += 0.24) g.fill(d.cuff(m.k, m.a, t, t + 0.11, 0.3, 0.3)); });
-      d.shoes(c.k, c.b, 1.15);
-      const s = d.skirt({ length: 0.95, flare: 0.44, waist: 0.66 });
-      d.ink(s.path, c.s);
-      d.inside(s.path, () => {
-        const cols = [c.s, c.b, c.a, c.l], n = s.hem.length - 1;
-        for (let i = 0; i < n; i++) for (let j = 0; j < 3; j++) {
-          const at = (ii, t) => mix(mix(s.wA, s.wB, ii / n), s.hem[ii], t);
-          d.ctx.fillStyle = cols[(i + j * 3) % 4]; d.ctx.fill(d.poly([at(i, j / 3), at(i + 1, j / 3), at(i + 1, (j + 1) / 3 + 0.01), at(i, (j + 1) / 3 + 0.01)]));
-        }
-        d.pleats(s, 'rgba(36,22,74,.35)', 0, 0.6);
-      });
-      d.arms([0.18, 0.16, 0.12], c.b, (m) => {
-        for (const o of [-0.09, 0.03, 0.14]) d.line([add(m.s, r.side, o * d.u), add(m.e, r.side, o * d.u), add(m.w, r.side, o * d.u)], c.p, 0.9);
-        for (let t = 0.05; t < 1; t += 0.2) { for (const [f, g] of [[m.s, m.e], [m.e, m.w]]) { const n = perp(unit(sub(g, f))), p = mix(f, g, t); d.line([add(p, n, 0.3 * d.u), add(p, n, -0.3 * d.u)], c.p, 0.9); } }
-      });
-      const q = d.body({ hem: 1.1, flare: 0.92, waist: 0.92, shoulder: 0.98 });
-      d.ink(q, c.a);
-      d.inside(q, () => {
-        for (let y = 0.0; y < 1.2; y += 0.115) for (let x = -1; x <= 1; x += 0.2) d.line([d.at(x - 0.06, y), d.at(x, y + 0.05), d.at(x + 0.06, y)], 'rgba(36,22,74,.2)', 0.7);
-        d.line([d.at(-1.1, 1.0), d.at(0, 1.05), d.at(1.1, 1.0)], c.b, 1.4);
-      });
-      d.flower(d.at(r.front ? 0.0 : 0.1, 0.52), 0.2, c.b, c.l, 7);
-      d.ink(d.poly([d.at(-0.34, -0.14), d.at(0, 0.06), d.at(-0.26, 0.24), d.at(-0.52, 0.02)]), c.b, 0.7);
-      d.ink(d.poly([d.at(0.34, -0.14), d.at(0, 0.06), d.at(0.26, 0.24), d.at(0.52, 0.02)]), c.b, 0.7);
-    },
-    hat(d) {
-      const { c } = d;
-      d.ink(d.blob([d.hd(-1.05, -0.38), d.hd(-1.05, -1.25), d.hd(0, -1.5), d.hd(1.05, -1.25), d.hd(1.05, -0.38)]), c.s);
-      d.ink(d.blob([d.hd(-1.12, -0.3), d.hd(-1.12, -0.72), d.hd(1.12, -0.72), d.hd(1.12, -0.3)]), c.l, 0.8);
-      d.dot(d.hd(0, -1.42), 0.09, c.b, true);
-    },
-  },
-  {
-    id: 'denim', name: '금빛 데님', mood: '여유롭고 레트로하게', spark: 'coin', stage: ['#7a3e12', '#f0a23a', '#ffe7a8'],
-    palettes: [
-      { a: '#4a7fc1', b: '#ffc93c', s: '#fff4d6', l: '#3c69a3', k: '#a8562a' },
-      { a: '#24406e', b: '#ffc93c', s: '#ffe3ea', l: '#2c4d82', k: '#d9843b' },
-      { a: '#a9cdf0', b: '#e8912d', s: '#fff4d6', l: '#8cb7e0', k: '#7a3e12' },
-      { a: '#f3e6cc', b: '#c9781f', s: '#4a7fc1', l: '#e6d3ad', k: '#7a3e12' },
-    ],
-    draw(d) {
-      const { c, r } = d;
-      for (const m of [r.a, r.b]) {
-        const q = d.tube([m.h, m.k], [0.2, 0.15]); d.ink(q, c.l);
-        const f = d.cuff(m.k, m.a, -0.02, 1.08, 0.155, 0.3); d.ink(f, c.l);
-        d.ctx.fillStyle = c.l; d.ctx.fill(d.tube([m.h, m.k], [0.2, 0.15]));
-        d.inside(f, () => { d.line([mix(m.k, m.a, 0.3), mix(m.k, m.a, 1.2)], 'rgba(255,255,255,.35)', 2); });
-        [-0.18, 0, 0.18].forEach((o) => d.star(add(mix(m.k, m.a, 0.94), perp(unit(sub(m.a, m.k))), o * d.u), 0.055, c.b, false));
-      }
-      for (const m of [r.a, r.b]) d.ink(d.tube([add(m.a, r.down, 0.1 * d.u), add(m.f, r.down, 0.04 * d.u)], [0.1, 0.11]), c.k);
-      const t = d.body({ hem: 1.05, flare: 0.72, waist: 0.72 }); d.ink(t, c.s);
-      d.inside(t, () => { for (let y = 0.1; y < 1; y += 0.16) d.line([d.at(-0.9, y), d.at(0.9, y)], c.b, 1.2); });
-      const q = d.body({ hem: 1.0, flare: 0.86, waist: 0.88, shoulder: 1.16 });
-      if (r.front) {
-        d.ctx.save();
-        const open = new Path2D(); open.rect(-5000, -5000, 12000, 12000);
-        open.addPath(d.poly([d.at(-0.2, -0.4), d.at(0.2, -0.4), d.at(0.3, 1.4), d.at(-0.3, 1.4)]));
-        d.ctx.clip(open, 'evenodd'); d.ink(q, c.a); d.ctx.restore();
-        d.line([d.at(-0.22, -0.05), d.at(-0.29, 1.0)], INK, 1.6); d.line([d.at(0.22, -0.05), d.at(0.29, 1.0)], INK, 1.6);
-      } else d.ink(q, c.a);
-      d.inside(q, () => {
-        for (const k of [-1, 1]) {
-          d.line([d.at(k * 0.32, 0.36), d.at(k * 0.82, 0.32)], c.b, 0.9, [3, 2.4]);
-          d.line([d.at(k * 0.4, 0.4), d.at(k * 0.4, 0.62), d.at(k * 0.55, 0.68), d.at(k * 0.7, 0.62), d.at(k * 0.7, 0.4)], c.b, 0.9, [3, 2.4]);
-          d.line([d.at(k * 0.3, 0.9), d.at(k * 0.95, 0.87)], c.b, 0.9, [3, 2.4]);
-        }
-        if (!r.front) d.star(d.at(0, 0.5), 0.2, c.b);
-      });
-      d.line([d.at(-0.7, 1.06), d.at(0, 1.1), d.at(0.7, 1.06)], c.k, 3.4); d.dot(d.at(0, 1.1), 0.075, c.b, true);
-      d.arms([0.185, 0.15, 0.135], c.a, (m) => { d.line([m.s, m.e, m.w], c.b, 0.8, [3, 2.4]); d.ctx.fillStyle = c.s; d.ctx.fill(d.cuff(m.e, m.w, 0.84, 1.4, 0.3, 0.3)); });
-      if (r.front) for (const k of [-1, 1]) d.ink(d.poly([d.at(k * 0.2, -0.14), d.at(k * 0.56, 0.08), d.at(k * 0.36, 0.24), d.at(k * 0.2, 0.08)]), c.a, 0.7);
-    },
-    hat(d) {
-      const { c } = d;
-      d.ink(d.blob([d.hd(-1.08, -0.3), d.hd(-1.0, -0.82), d.hd(0, -1.0), d.hd(1.0, -0.82), d.hd(1.08, -0.3), d.hd(0, -0.56)]), c.b);
-      [-0.6, -0.2, 0.2, 0.6].forEach((x) => d.dot(d.hd(x, -0.72), 0.024, c.s));
-      const k = d.hd(1.05, -0.5); d.ink(d.blob([k, add(k, v(0.22 * d.u, 0.1 * d.u)), add(add(k, v(0.16 * d.u, 0.28 * d.u)), d.sway, 0.5)]), c.b, 0.8);
-    },
-  },
-  {
-    id: 'space', name: '은하 탐험복', mood: '신비롭고 강하게', spark: 'planet', stage: ['#101c4f', '#3f6ee0', '#8ef0ff'],
-    palettes: [
-      { a: '#eef3fb', b: '#3f6ee0', s: '#8ef0ff', l: '#eef3fb', k: '#3f6ee0' },
-      { a: '#cfd6ee', b: '#8a3fe0', s: '#ffb0f2', l: '#cfd6ee', k: '#8a3fe0' },
-      { a: '#24305f', b: '#8ef0ff', s: '#ffe94a', l: '#24305f', k: '#8ef0ff' },
-      { a: '#ffe9d6', b: '#ff6a3d', s: '#8ef0ff', l: '#ffe9d6', k: '#ff6a3d' },
-    ],
-    draw(d) {
-      const { c, r } = d;
-      d.legs([0.2, 0.175, 0.15], c.l, (m, g) => { g.fillStyle = c.b; g.fill(d.cuff(m.h, m.k, 0.78, 1.0, 0.3, 0.3)); g.fill(d.cuff(m.k, m.a, 0, 0.1, 0.3, 0.3)); });
-      d.shoes(c.k, c.s, 1.3, 0.38);
-      const q = d.body({ hem: 1.16, flare: 0.72, waist: 0.76, shoulder: 1.14 });
-      d.ink(q, c.a);
-      d.inside(q, (g) => {
-        for (const k of [-1, 1]) { g.fillStyle = c.b; g.fill(d.poly([d.at(k * 0.5, -0.3), d.at(k * 1.4, -0.3), d.at(k * 1.4, 1.4), d.at(k * 0.66, 1.4), d.at(k * 0.5, 0.6)])); }
-        d.line([d.at(-1, 0.9), d.at(0, 0.95), d.at(1, 0.9)], INK, 3); d.line([d.at(-1, 0.9), d.at(0, 0.95), d.at(1, 0.9)], c.s, 1.7);
-      });
-      if (r.front) {
-        d.ink(d.poly([d.at(-0.34, 0.3), d.at(0.34, 0.3), d.at(0.3, 0.64), d.at(-0.3, 0.64)]), c.s, 0.7);
-        [['#ff5c7a', -0.17], ['#ffd23f', 0], ['#42c97a', 0.17]].forEach(([col, x]) => d.dot(d.at(x, 0.4), 0.034, col, true));
-        d.line([d.at(-0.2, 0.54), d.at(-0.08, 0.5), d.at(0.02, 0.57), d.at(0.2, 0.52)], INK, 0.8);
-      } else { d.ink(d.blob([d.at(-0.5, 0.18), d.at(0.5, 0.18), d.at(0.5, 0.82), d.at(-0.5, 0.82)]), c.s); d.star(d.at(0, 0.5), 0.12, c.b); }
-      d.arms([0.18, 0.15, 0.13], c.a, (m, g) => { g.fillStyle = c.b; g.fill(d.cuff(m.s, m.e, 0.42, 0.56, 0.3, 0.3)); g.fill(d.cuff(m.e, m.w, 0.7, 1.4, 0.3, 0.3)); g.fillStyle = c.s; g.fill(d.cuff(m.e, m.w, 0.62, 0.7, 0.3, 0.3)); });
-      d.ink(d.blob([d.at(-0.66, -0.06), d.at(0, -0.13), d.at(0.66, -0.06), d.at(0.56, 0.1), d.at(0, 0.15), d.at(-0.56, 0.1)]), c.s);
-    },
-    hat(d) {
-      const { c } = d;
-      d.line([d.hd(-1.0, -0.2), d.hd(-0.75, -0.8), d.hd(0, -1.08), d.hd(0.75, -0.8), d.hd(1.0, -0.2)], INK, 4.4);
-      d.line([d.hd(-1.0, -0.2), d.hd(-0.75, -0.8), d.hd(0, -1.08), d.hd(0.75, -0.8), d.hd(1.0, -0.2)], c.b, 2.6);
-      for (const k of [-1, 1]) { const tip = add(d.hd(k * 0.62, -1.7), d.sway, 0.35); d.line([d.hd(k * 0.5, -0.94), tip], INK, 1.6); d.dot(tip, 0.075, c.s, true); d.dot(d.hd(k * 1.02, -0.08), 0.085, c.b, true); }
-    },
-  },
-  {
-    id: 'cheer', name: '응원 가디건', mood: '다정하고 신나게', spark: 'heart', stage: ['#c2334d', '#ff8c8c', '#fff1c9'],
-    palettes: [
-      { a: '#fff1c9', b: '#e2455c', s: '#e2455c', l: '#2b2f55', k: '#ffffff' },
-      { a: '#5fb0e8', b: '#ffffff', s: '#2b4f9e', l: '#24305f', k: '#fff1c9' },
-      { a: '#ffb6c9', b: '#ffffff', s: '#7b5bd1', l: '#3a2b5c', k: '#ffffff' },
-      { a: '#6cc4a1', b: '#fff1c9', s: '#1f6b55', l: '#23453c', k: '#ffffff' },
-    ],
-    draw(d) {
-      const { c, r } = d;
-      d.legs([0.165, 0.13, 0.11], c.l);
-      for (const m of [r.a, r.b]) { d.ink(d.cuff(m.k, m.a, 0.4, 1.0, 0.145, 0.13), '#ffffff', 0.8); d.inside(d.cuff(m.k, m.a, 0.4, 1.0, 0.145, 0.13), (g) => { g.fillStyle = c.b === '#ffffff' ? c.s : c.b; g.fill(d.cuff(m.k, m.a, 0.48, 0.55, 0.3, 0.3)); g.fill(d.cuff(m.k, m.a, 0.61, 0.68, 0.3, 0.3)); }); }
-      d.shoes(c.k, c.s, 1.15);
-      const s = d.skirt({ length: 0.64, flare: 0.42, waist: 0.66 });
-      d.ink(s.path, c.s);
-      d.inside(s.path, () => { d.hemBand(s, 0.78, 0.86, '#ffffff'); d.pleats(s, 'rgba(36,22,74,.4)', 0.05); });
-      const q = d.body({ hem: 1.08, flare: 0.86, waist: 0.88, shoulder: 1.14 });
-      d.ink(q, c.a);
-      d.inside(q, (g) => {
-        if (r.front) {
-          g.fillStyle = '#ffffff'; g.fill(d.poly([d.at(-0.3, -0.2), d.at(0.3, -0.2), d.at(0, 0.5)]));
-          d.line([d.at(-0.32, -0.12), d.at(0, 0.5), d.at(0, 1.2)], c.b, 3.2); d.line([d.at(0.32, -0.12), d.at(0, 0.5)], c.b, 3.2);
-          [0.6, 0.76, 0.92].forEach((y) => d.dot(d.at(0, y), 0.03, c.s, true));
-        }
-        d.line([d.at(-1.1, 1.02), d.at(0, 1.07), d.at(1.1, 1.02)], c.b, 3);
-      });
-      if (r.front) d.heart(d.at(0.46, 0.42), 0.14, c.b); else d.heart(d.at(0, 0.46), 0.26, c.b);
-      d.arms([0.19, 0.165, 0.14], c.a, (m, g) => { g.fillStyle = c.b; g.fill(d.cuff(m.s, m.e, 0.5, 0.6, 0.3, 0.3)); g.fill(d.cuff(m.s, m.e, 0.68, 0.78, 0.3, 0.3)); g.fill(d.cuff(m.e, m.w, 0.82, 1.4, 0.3, 0.3)); });
-    },
-    hat(d) { const col = d.c.b === '#ffffff' ? d.c.s : d.c.b; d.ribbon(d.hd(0, -1.05), 0.26, col, d.r.tilt); },
-  },
-];
-export const byId = Object.fromEntries(OUTFITS.map((o) => [o.id, o]));
-
-// 노래 색 하나로 네 명 분의 옷을 만듦. 겉옷 밝기만 달리해서 한 팀처럼 보이게 함
-export function teamColors(text) {
-  const [a, b, s, l, k, p] = text.split(' '), rgb = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
-  const blend = (h, to, t) => { const x = rgb(h), y = rgb(to); return '#' + x.map((v0, i) => Math.round(v0 + (y[i] - v0) * t).toString(16).padStart(2, '0')).join(''); };
-  const light = rgb(a).reduce((x, y) => x + y) / 765, dark = light < 0.36;
-  const shift = [(h) => h, (h) => blend(h, '#ffffff', light > 0.8 ? 0.6 : 0.4), (h) => (dark ? blend(h, '#ffffff', 0.2) : light > 0.66 ? blend(h, b, 0.42) : blend(h, INK, 0.26)), (h) => blend(h, b, 0.2)];
-  return shift.map((f) => ({ a: f(a), b, s, l: l === a ? f(l) : l, k, p: p || l }));
-}
-
-// ---------- 캐릭터 얼굴과 손 ----------
-const LOOKS = [
+// ---------- 캐릭터 얼굴 ----------
+const FACES = [
   { skin: '#ffdcc2', hair: '#4a2b22', style: 'bob' },
   { skin: '#f2c49b', hair: '#24202e', style: 'pony' },
   { skin: '#ffe6d3', hair: '#8c4a2a', style: 'twin' },
@@ -567,31 +317,31 @@ function drawHead(d, look, t) {
 }
 
 // ---------- 한 사람 그리기 ----------
-// mode: 'camera' 는 옷만(얼굴과 손은 만화 카메라 화면이 보임), 'character' 는 캐릭터 전체, 'hanger' 는 옷만
-export function drawDancer(ctx, rig, outfit, slot, { mode, sway = v(0, 0), t = 0, pop = 0, restoreHands, palettes = outfit.palettes } = {}) {
-  const look = LOOKS[slot % LOOKS.length];
-  const pal = palettes[slot % palettes.length];
-  const d = new Pen(ctx, rig, pal, sway);
-  const chibi = mode === 'character';
-  d.headR = rig.u * (chibi ? 0.36 : 0.27);
+export function drawDancer(ctx, rig, outfit, slot, { sway = v(0, 0), t = 0, pop = 0 } = {}) {
+  const look = FACES[slot % FACES.length], M = mesh(outfit.id), [arm, leg, top] = outfit.under, d = new Pen(ctx, rig, outfit.pal, sway), u = rig.u;
+  d.headR = u * 0.36;
   ctx.save();
   if (pop > 0) { // 갈아입을 때 통통 튀는 효과
     const c = mix(rig.neck, rig.hip, 0.6), k = 1 + Math.sin(pop * Math.PI) * 0.12;
     ctx.translate(c.x, c.y); ctx.scale(k, 2 - k); ctx.translate(-c.x, -c.y);
   }
-  if (chibi) {
-    rig = d.r = { ...rig, head: add(rig.neck, unit(sub(rig.head, rig.neck)), Math.max(dist(rig.head, rig.neck), rig.u * 0.56)) };
-    drawHeadBack(d, look);
-    d.ink(d.tube([rig.neck, d.hd(0, 0.6)], [0.11, 0.11]), look.skin, 0.9);
-  }
-  const hand = (m) => d.dot(m.hand, 0.095, look.skin, true);
-  if (chibi) { hand(rig.a); hand(rig.b); }
-  outfit.draw(d);
-  if (chibi) {
-    for (const m of [rig.a, rig.b]) if (dist(m.hand, mix(rig.neck, rig.hip, 0.5)) < rig.u * 0.85) hand(m);
-    drawHead(d, look, t + slot * 0.9);
-  } else if (restoreHands) restoreHands(rig);
-  if (mode !== 'hanger') outfit.hat(d);
+  rig = d.r = { ...rig, head: add(rig.neck, unit(sub(rig.head, rig.neck)), Math.max(dist(rig.head, rig.neck), u * 0.62)) };
+  const wide = outfit.id === 'sticky' ? 0.86 : 0.6, B = bones(rig, M), behind = M.L.behind, chest = mix(rig.neck, rig.hip, 0.5);
+  const crossing = (m) => dist(m.hand, chest) < u * 0.72 || dist(m.w, chest) < u * 0.6;
+  const under = (m) => { d.ink(d.tube([m.s, m.e, m.w], [0.115, 0.095, 0.08]), arm, 0.8); d.dot(m.hand, 0.095, look.skin, true); };
+  const sleeve = (m, name) => { // 몸 앞으로 온 팔은 아래팔부터 옷 위에 다시 그림
+    if (crossing(m)) { d.ink(d.tube([mix(m.s, m.e, 0.72), m.e, m.w], [0.1, 0.095, 0.08]), arm, 0.8); ctx.fillStyle = arm; ctx.fill(d.tube([mix(m.s, m.e, 0.5), m.e], [0.107, 0.095])); d.dot(m.hand, 0.095, look.skin, true); }
+    if (M.parts[name]) drape(ctx, outfit.id, [name], B, sway);
+  };
+  const pair = [[rig.a, 'sl'], [rig.b, 'sr']];
+  drawHeadBack(d, look);
+  d.ink(d.tube([rig.neck, d.hd(0, 0.6)], [0.11, 0.11]), look.skin, 0.9);
+  for (const m of [rig.a, rig.b]) d.ink(d.tube([m.h, m.k, mix(m.k, m.a, 0.86)], [0.17, 0.11, 0.06]), leg, 0.8); // 레깅스
+  for (const [m, n] of pair) { under(m); if (behind && !crossing(m)) drape(ctx, outfit.id, [n], B, sway); }
+  d.ink(d.blob([d.at(-0.66, 0.0), d.at(-0.3, -0.06), d.at(0.3, -0.06), d.at(0.66, 0.0), d.at(0.76, 0.24), d.at(wide, 0.55), d.at(wide, 1.1), d.at(-wide, 1.1), d.at(-wide, 0.55), d.at(-0.76, 0.24)]), top, 0.6); // 긴소매 속옷
+  drape(ctx, outfit.id, ['ll', 'lr', 'body'], B, sway);
+  for (const [m, n] of pair) if (!behind || crossing(m)) sleeve(m, n);
+  drawHead(d, look, t + slot * 0.9);
   ctx.restore();
 }
 
