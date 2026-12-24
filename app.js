@@ -79,13 +79,17 @@ let vision, landmarker, loading;
 async function loadPose() {
   if (loading) return loading;
   loading = (async () => {
-    note('몸 인식을 준비하고 있습니다. 처음에는 조금 걸립니다.', true);
+    note('몸 인식을 준비하고 있습니다. 처음에는 10초쯤 화면이 멈출 수 있습니다.', true);
     vision = vision || await import(`${MP}/vision_bundle.mjs`);
     const files = await vision.FilesetResolver.forVisionTasks(`${MP}/wasm`);
     const opt = (delegate) => ({ baseOptions: { modelAssetPath: MODEL(state.quality), delegate }, runningMode: 'VIDEO', numPoses: state.people, minPoseDetectionConfidence: 0.5, minPosePresenceConfidence: 0.5, minTrackingConfidence: 0.5 });
     let next;
     try { next = await vision.PoseLandmarker.createFromOptions(files, opt('GPU')); }
     catch (e) { console.warn('GPU 인식 실패, CPU로 다시 시도', e); next = await vision.PoseLandmarker.createFromOptions(files, opt('CPU')); }
+    // 첫 인식은 준비 때문에 몇 초 걸리므로, 안내가 보이는 동안 빈 그림으로 미리 한 번 돌림
+    await new Promise((r) => setTimeout(r, 60));
+    const blank = document.createElement('canvas'); blank.width = 320; blank.height = 180; blank.getContext('2d').fillRect(0, 0, 320, 180);
+    try { next.detectForVideo(blank, 1); } catch (e) { console.warn(e); }
     landmarker?.close?.(); landmarker = next;
     note('');
   })();
@@ -276,7 +280,7 @@ const builtIn = ARTISTS.flatMap((a) => a.songs.map((s) => ({ ...s, artist: a.nam
 const allOf = (a) => ({ title: '인기곡 전체', artist: a.name, outfit: a.outfit, uri: `spotify:artist:${a.artistId}` });
 const queue = () => [...builtIn, ...mine];
 const isTrack = (uri) => /:track:/.test(uri || '');
-let player, current = null, wantPlay = false, pos = 0, dur = 0, dressedFor = '';
+let player, current = null, playing = false, wantPlay = false, pos = 0, dur = 0, dressedFor = '';
 
 // 검색: 띄어쓰기, 대소문자, 기호를 무시하고 곡 제목·한글 발음·그룹 이름에서 찾음
 const norm = (x) => (x || '').normalize('NFKC').replace(/[\u00c0-\u024f]/g, (c) => c.normalize('NFD')[0]).toLowerCase().replace(/[^0-9a-z가-힣ㄱ-ㅎㅏ-ㅣ]/g, '');
@@ -323,13 +327,14 @@ function songList() {
   $('#songs').replaceChildren(...out); mark();
   if (online && !linkSearch(raw)) lookup(raw);
 }
-function mark() { document.querySelectorAll('.song').forEach((b) => { const on = b.dataset.uri === current?.uri; b.setAttribute('aria-current', String(on)); b.querySelector('.go').textContent = on ? '재생 중' : '재생'; }); }
+function mark() { document.querySelectorAll('.song').forEach((b) => { const on = b.dataset.uri === current?.uri; b.setAttribute('aria-current', String(on)); b.querySelector('.go').textContent = on && playing ? '재생 중' : '재생'; }); }
+function setPlaying(x) { if (x !== playing) { playing = x; mark(); } }
 function sizeEmbed() { const f = document.querySelector('.player iframe'); if (f) f.style.height = isTrack(current?.uri) ? '152px' : '352px'; }
 
 // 재생을 누르면 그 곡의 그룹에 맞춘 옷으로 바로 갈아입힘
 function play(s) {
   if (s.link) keep(s);
-  current = s; wantPlay = true; pos = 0; dur = 0; dressedFor = ''; mark(); sizeEmbed();
+  current = s; playing = false; wantPlay = true; pos = 0; dur = 0; dressedFor = ''; mark(); sizeEmbed();
   if (state.match && s.outfit) wear(s.outfit);
   if (!player) { note('Spotify 재생기를 아직 불러오지 못했습니다. 잠시 뒤 다시 눌러 주세요.'); return; }
   (player.loadEntity || player.loadUri).call(player, s.uri);
@@ -355,6 +360,7 @@ window.onSpotifyIframeApiReady = (api) => {
     });
     c.addListener('playback_update', (e) => {
       const d = e?.data || {};
+      if (typeof d.isPaused === 'boolean') setPlaying(!d.isPaused);
       if (!d.isPaused && d.position > 0) wantPlay = false;
       const ended = d.isPaused && dur > 0 && pos > dur - 1500 && (d.position === 0 || d.position >= dur - 1500);
       if (ended) { pos = 0; dur = 0; if (state.autoNext && isTrack(current?.uri)) step(1); return; }
