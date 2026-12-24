@@ -2,7 +2,7 @@
 // 의상 이미지는 looks/ 에, 관절 위치와 조각 정보는 looks.js 에 있습니다.
 // 옷은 캐릭터만 입습니다. 카메라에 찍힌 사람의 모습이나 옷은 바꾸지 않습니다.
 // 민소매나 짧은 옷에는 긴소매 속옷과 레깅스(under)를 받쳐 입습니다.
-import { LOOKS } from './looks.js?v=7';
+import { LOOKS } from './looks.js?v=8';
 
 export const INK = '#24164a';
 const TAU = Math.PI * 2;
@@ -166,7 +166,7 @@ function picture(id) {
     p.ready = true;
   };
   p.img.onerror = () => { setTimeout(() => { delete pics[id]; }, 4000); };
-  p.img.src = `looks/${id}.webp?v=7`; return p;
+  p.img.src = `looks/${id}.webp?v=8`; return p;
 }
 export function preload(ids = OUTFITS.map((o) => o.id)) { ids.forEach(picture); }
 export const loaded = (id) => picture(id).ready;

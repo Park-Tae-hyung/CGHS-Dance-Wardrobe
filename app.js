@@ -1,5 +1,5 @@
-import { OUTFITS, byId, thumb, preload, buildRig, drawDancers, demoPose, drawSpark, paintStage } from './outfits.js?v=7';
-import { ARTISTS, MORE_ARTISTS, SPOTIFY_CLIENT_ID } from './songs.js?v=7';
+import { OUTFITS, byId, thumb, preload, buildRig, drawDancers, demoPose, drawSpark, paintStage } from './outfits.js?v=8';
+import { ARTISTS, MORE_ARTISTS, SPOTIFY_CLIENT_ID } from './songs.js?v=8';
 
 const $ = (s) => document.querySelector(s);
 const KEYS = '1234567890-='; // 의상 12벌을 고르는 키
@@ -13,7 +13,7 @@ const store = {
 };
 
 const state = {
-  outfit: OUTFITS[0], view: 'real', camera: false,
+  outfit: OUTFITS[0], light: store.get('light', true), camera: false,
   people: store.get('people', 4), quality: store.get('quality', 'full'), mirror: store.get('mirror', true), deviceId: store.get('device', ''),
   match: store.get('match', true), autoNext: store.get('autoNext', true),
 };
@@ -28,47 +28,6 @@ function note(msg, keep = false) {
   const n = $('#note'); n.textContent = msg; n.hidden = !msg;
   clearTimeout(noteTimer); if (msg && !keep) noteTimer = setTimeout(() => { n.hidden = true; }, 5000);
 }
-
-// ---------- 카메라 화면을 만화 그림으로 바꾸기 (WebGL) ----------
-const toon = (() => {
-  const cv = document.createElement('canvas'); cv.width = 960; cv.height = 540;
-  const gl = cv.getContext('webgl', { preserveDrawingBuffer: true, antialias: false });
-  if (!gl) return null;
-  const vs = 'attribute vec2 p;varying vec2 t;void main(){t=p*.5+.5;gl_Position=vec4(p,0.,1.);}';
-  const fs = `precision mediump float;varying vec2 t;uniform sampler2D s;uniform vec2 px;uniform vec4 crop;uniform float mir;
-  vec3 g(vec2 o){vec2 q=t+o*px;q.x=mix(q.x,1.-q.x,mir);return texture2D(s,crop.xy+vec2(q.x,1.-q.y)*crop.zw).rgb;}
-  float l(vec3 c){return dot(c,vec3(.3,.59,.11));}
-  void main(){
-    vec3 best=vec3(0.);float mv=9.;
-    for(int k=0;k<4;k++){vec2 d=vec2(k==0||k==2?-1.:1.,k<2?-1.:1.);vec3 m=vec3(0.),q=vec3(0.);
-      for(int i=0;i<4;i++)for(int j=0;j<4;j++){vec3 c=g(d*vec2(float(i),float(j))*1.5);m+=c;q+=c*c;}
-      m/=16.;q=abs(q/16.-m*m);float w=q.r+q.g+q.b;if(w<mv){mv=w;best=m;}}
-    float a=l(best);float b=(floor(a*6.)+smoothstep(.35,.65,fract(a*6.)))/6.;
-    vec3 c=best*(b+.06)/(a+.06);float y=l(c);c=clamp(mix(vec3(y),c,1.5),0.,1.);c=mix(c,vec3(1.,.97,1.),.08);
-    float gx=l(g(vec2(2.,0.)))-l(g(vec2(-2.,0.))),gy=l(g(vec2(0.,2.)))-l(g(vec2(0.,-2.)));
-    float e=smoothstep(.13,.3,length(vec2(gx,gy)));
-    gl_FragColor=vec4(mix(c,vec3(.14,.086,.29),e*.85),1.);}`;
-  const sh = (type, src) => { const x = gl.createShader(type); gl.shaderSource(x, src); gl.compileShader(x); if (!gl.getShaderParameter(x, gl.COMPILE_STATUS)) { console.warn(gl.getShaderInfoLog(x)); return null; } return x; };
-  const a = sh(gl.VERTEX_SHADER, vs), b = sh(gl.FRAGMENT_SHADER, fs); if (!a || !b) return null;
-  const pr = gl.createProgram(); gl.attachShader(pr, a); gl.attachShader(pr, b); gl.linkProgram(pr);
-  if (!gl.getProgramParameter(pr, gl.LINK_STATUS)) return null;
-  gl.useProgram(pr);
-  gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer()); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
-  const loc = gl.getAttribLocation(pr, 'p'); gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
-  gl.bindTexture(gl.TEXTURE_2D, gl.createTexture());
-  for (const [k, x] of [[gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE], [gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR]]) gl.texParameteri(gl.TEXTURE_2D, k, x);
-  const U = (n) => gl.getUniformLocation(pr, n), uPx = U('px'), uCrop = U('crop'), uMir = U('mir');
-  return {
-    cv,
-    render(src, crop, mirror) {
-      gl.viewport(0, 0, cv.width, cv.height);
-      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, gl.RGB, gl.UNSIGNED_BYTE, src);
-      gl.uniform2f(uPx, 1 / cv.width, 1 / cv.height); gl.uniform4f(uCrop, crop.x, crop.y, crop.w, crop.h); gl.uniform1f(uMir, mirror ? 1 : 0);
-      gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
-    },
-  };
-})();
-if (!toon) { state.view = 'character'; }
 
 function cropOf(vw, vh) { // 화면 비율에 맞게 가운데를 잘라 씀
   const r = vw / vh, R = W / H;
@@ -161,17 +120,17 @@ function background() {
   if (backdropFor !== state.outfit.id) { const b = backdrop.getContext('2d'); b.globalAlpha = 1; paintStage(b, W, H, state.outfit); backdropFor = state.outfit.id; }
   ctx.drawImage(backdrop, 0, 0);
 }
-// 실제 카메라, 만화 카메라: 무대 뒤 큰 화면에 카메라 영상(또는 만화로 바꾼 영상)을 보여 주고,
-// 앞에서는 캐릭터가 룩북 의상을 입고 각자의 동작을 따라 함. 영상 속 사람의 옷은 바꾸지 않음
-const SCREEN = { x: 256, y: 18, w: 768, h: 432 }, SIZE = 62, FLOOR = 700;
+// 무대 뒤 큰 화면에 카메라 영상을 그대로 보여 주고, 앞에서는 캐릭터가 룩북 의상을 입고 각자의 동작을 따라 함.
+// 영상 속 사람의 얼굴이나 옷은 바꾸지 않음. 조명은 화면 전체에 똑같이 적용됨
+const SCREEN = { x: 160, y: 14, w: 960, h: 540 }, SIZE = 50, FLOOR = 706;
 function bigScreen(crop) {
   const { x, y, w, h } = SCREEN;
   ctx.fillStyle = '#24164a'; ctx.beginPath(); ctx.roundRect(x - 12, y - 12, w + 24, h + 24, 16); ctx.fill();
   ctx.fillRect(x + 90, y + h, 16, 90); ctx.fillRect(x + w - 106, y + h, 16, 90);
   ctx.save(); ctx.beginPath(); ctx.roundRect(x, y, w, h, 6); ctx.clip();
-  if (state.view === 'camera') { ctx.drawImage(toon.cv, x, y, w, h); ctx.restore(); return; }
   if (state.mirror) { ctx.translate(2 * x + w, 0); ctx.scale(-1, 1); }
   ctx.drawImage(video, crop.x * video.videoWidth, crop.y * video.videoHeight, crop.w * video.videoWidth, crop.h * video.videoHeight, x, y, w, h);
+  if (state.light) { ctx.globalCompositeOperation = 'soft-light'; ctx.fillStyle = 'rgba(255,238,222,.62)'; ctx.fillRect(x, y, w, h); }
   ctx.restore();
 }
 function onStage(items, dt) { // 화면 속 위치 순서대로 무대 앞에 세우고, 크기는 모두 같게
@@ -206,11 +165,10 @@ function frame(ms) {
           follow((res.landmarks || []).map((lm) => lm.map((a) => { let x = (a.x - crop.x) / crop.w; if (state.mirror) x = 1 - x; return { x: x * W, y: ((a.y - crop.y) / crop.h) * H, v: a.visibility ?? 1 }; })), ms);
         } catch (e) { console.warn(e); }
       }
-      if (state.view === 'camera' && toon) toon.render(video, crop, state.mirror);
     }
     background();
     list = dancers.map((d) => ({ d, rig: buildRig(state.mirror ? d.p : flip(d.p)) }));
-    if (state.view !== 'character') { bigScreen(crop); list = onStage(list, dt); }
+    bigScreen(crop); list = onStage(list, dt);
     $('#count').textContent = landmarker ? `${dancers.length}명` : '';
   } else {
     background();
@@ -482,15 +440,10 @@ function account() {
 // ---------- 화면 조작 ----------
 function sync() {
   $('#cam').textContent = state.camera ? '카메라 끄기' : '카메라 켜기'; $('#cam').setAttribute('aria-pressed', String(state.camera));
-  for (const b of document.querySelectorAll('[data-view]')) { b.setAttribute('aria-pressed', String(b.dataset.view === state.view)); if (b.dataset.view === 'camera') b.disabled = !toon; }
+  $('#light').setAttribute('aria-pressed', String(state.light)); $('#light').textContent = state.light ? '조명 끄기' : '조명 켜기';
   $('#count').hidden = !state.camera; $('#idle').hidden = state.camera;
 }
-const VIEWS = ['real', 'camera', 'character'];
-const NOTES = { real: '큰 화면에는 실제 모습이 그대로 나오고, 앞에서는 캐릭터가 의상을 입고 따라 춤춥니다.', camera: '큰 화면에는 만화로 바뀐 모습이 나오고, 앞에서는 캐릭터가 의상을 입고 따라 춤춥니다.', character: '캐릭터만 나오고 얼굴은 보이지 않습니다.' };
-function setView(x) {
-  if (x === 'camera' && !toon) return; state.view = x; for (const d of dancers) d.on = d.prev = d.hands = null; sync();
-  if (state.camera) note(NOTES[x]);
-}
+function setLight() { state.light = !state.light; store.set('light', state.light); sync(); }
 async function big() {
   const on = !document.body.classList.contains('big'); document.body.classList.toggle('big', on); $('#full').textContent = on ? '원래 크기' : '무대 크게';
   try { if (on) await document.documentElement.requestFullscreen(); else if (document.fullscreenElement) await document.exitFullscreen(); } catch { /* 전체 화면이 막혀도 큰 무대는 유지 */ }
@@ -498,7 +451,7 @@ async function big() {
 document.addEventListener('fullscreenchange', () => { if (!document.fullscreenElement && document.body.classList.contains('big')) { document.body.classList.remove('big'); $('#full').textContent = '무대 크게'; } });
 
 $('#cam').onclick = () => (state.camera ? stopCamera() : startCamera());
-document.querySelectorAll('[data-view]').forEach((b) => { b.onclick = () => setView(b.dataset.view); });
+$('#light').onclick = setLight;
 $('#full').onclick = big; $('#prev').onclick = () => step(-1); $('#next').onclick = () => step(1);
 $('#find').onsubmit = submit; $('#q').oninput = typed;
 $('#cid').onchange = (e) => { store.set('clientId', e.target.value.trim()); store.set('token', null); account(); };
@@ -518,7 +471,7 @@ document.addEventListener('keydown', (e) => {
   if (e.ctrlKey || e.metaKey || e.altKey || /INPUT|SELECT|TEXTAREA/.test(e.target.tagName)) return;
   if (KEYS.includes(e.key)) wear(OUTFITS[KEYS.indexOf(e.key)].id);
   else if (e.key === 'PageDown') { e.preventDefault(); step(1); } else if (e.key === 'PageUp') { e.preventDefault(); step(-1); }
-  else if (e.code === 'KeyF') big(); else if (e.code === 'KeyV') setView(VIEWS.filter((x) => x !== 'camera' || toon).find((x, i, a) => a[(i + a.length - 1) % a.length] === state.view)); else if (e.code === 'KeyC') $('#cam').click();
+  else if (e.code === 'KeyF') big(); else if (e.code === 'KeyL') setLight(); else if (e.code === 'KeyC') $('#cam').click();
 });
 addEventListener('pagehide', stopStream);
 

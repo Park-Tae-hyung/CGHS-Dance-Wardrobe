@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>춤추는 옷장</title>
-<meta name="description" content="카메라 앞에서 춤추면 곡 분위기에 맞는 만화풍 무대 옷을 입혀 주는 웹사이트">
+<meta name="description" content="카메라 앞에서 춤추면 캐릭터가 노래에 맞는 무대 의상을 입고 따라 춤추는 웹사이트">
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><path d='M16 11c0-3 4-3 4-6s-6-4-7-1' fill='none' stroke='%2324164a' stroke-width='2.6' stroke-linecap='round'/><path d='M16 11 3 22c-1 1 0 3 2 3h22c2 0 3-2 2-3z' fill='%23f0307a' stroke='%2324164a' stroke-width='2.4' stroke-linejoin='round'/></svg>">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -27,12 +27,6 @@ header{display:flex;align-items:center;gap:10px 18px;flex-wrap:wrap}
 #cam{background:var(--pink);color:#fff}
 #cam:hover{background:#d9226a}
 #cam[aria-pressed=true]{background:var(--paper);color:var(--ink)}
-.pair{display:flex}
-.pair .btn{border-radius:0}.pair .btn+.btn{border-left-width:0}
-.pair .btn:first-child{border-radius:8px 0 0 8px}
-.pair .btn:last-child{border-radius:0 8px 8px 0}
-.pair .btn[aria-pressed=true]{background:var(--ink);color:#fff}
-.pair .btn:disabled{opacity:.45;cursor:not-allowed}
 .stage{position:relative;min-height:0;display:grid;place-items:center;container-type:size}
 .frame{position:relative;width:min(100cqw,100cqh*16/9);aspect-ratio:16/9;border:5px solid var(--ink);border-radius:14px;overflow:hidden;background:var(--ink)}
 #stage{display:block;width:100%;height:100%}
@@ -40,7 +34,7 @@ header{display:flex;align-items:center;gap:10px 18px;flex-wrap:wrap}
 .msg{position:absolute;left:50%;bottom:16px;transform:translateX(-50%);background:var(--paper);border:2.5px solid var(--ink);border-radius:8px;padding:8px 16px;font-weight:700;max-width:min(92%,640px);width:max-content;text-align:center;word-break:keep-all}
 #hint{bottom:auto;top:16px;background:var(--lemon)}
 #idle{bottom:12px;font-weight:500}
-.worn{position:absolute;left:14px;top:14px;background:var(--paper);border:2.5px solid var(--ink);border-radius:8px;padding:3px 14px;font-weight:800;font-size:clamp(15px,2cqw,24px);line-height:1.4}
+.worn{position:absolute;left:14px;bottom:12px;background:var(--paper);border:2.5px solid var(--ink);border-radius:8px;padding:3px 14px;font-weight:800;font-size:clamp(15px,2cqw,24px);line-height:1.4}
 #count{position:absolute;right:14px;bottom:12px;background:var(--lemon);border:2.5px solid var(--ink);border-radius:8px;padding:1px 12px;font-weight:800}
 /* 옷걸이 봉 */
 .rack{position:relative;min-width:0}
@@ -99,14 +93,14 @@ input[type=text],select{width:100%;border:2px solid var(--ink);border-radius:8px
 /* 무대 크게 */
 body.big{grid-template-columns:minmax(0,1fr)}
 body.big main{padding:0;grid-template-rows:minmax(0,1fr);background:var(--ink)}
-body.big .rack,body.big h1,body.big header .pair,body.big #cam{display:none}
+body.big .rack,body.big h1,body.big #light,body.big #cam{display:none}
 body.big header{position:fixed;top:12px;right:12px;z-index:3;opacity:.25;transition:opacity .2s}
 body.big header:hover,body.big header:focus-within{opacity:1}
 body.big .frame{border:0;border-radius:0}
 body.big aside{position:fixed;right:14px;bottom:14px;width:320px;border:0;border-radius:14px;background:none;display:block;z-index:2}
 body.big aside>:not(.player){display:none}
 body.big .player{padding:0;min-height:0}
-body.big #count{right:auto;left:14px}
+body.big #count{right:auto;left:14px;bottom:64px}
 @media (max-width:900px){
   body{display:block;height:auto;overflow:auto}
   main{display:block;padding:12px 12px 0}
@@ -127,11 +121,7 @@ body.big #count{right:auto;left:14px}
     <h1>춤추는 옷장</h1>
     <div class="tools">
       <button class="btn" id="cam" type="button" aria-pressed="false">카메라 켜기</button>
-      <div class="pair" role="group" aria-label="보기 방식">
-        <button class="btn" type="button" data-view="real" aria-pressed="true">실제 카메라</button>
-        <button class="btn" type="button" data-view="camera" aria-pressed="false">만화 카메라</button>
-        <button class="btn" type="button" data-view="character" aria-pressed="false">캐릭터</button>
-      </div>
+      <button class="btn" id="light" type="button" aria-pressed="true">조명 끄기</button>
       <button class="btn" id="full" type="button">무대 크게</button>
     </div>
   </header>
@@ -140,7 +130,7 @@ body.big #count{right:auto;left:14px}
     <div class="frame">
       <canvas id="stage" role="img" aria-label="춤추는 사람에게 무대 옷을 입혀 보여 주는 화면"></canvas>
       <video id="video" playsinline muted></video>
-      <div class="msg" id="idle">카메라를 켜면 여기 서 있는 친구들 대신 우리가 무대에 섭니다.</div>
+      <div class="msg" id="idle">카메라를 켜면 큰 화면에 우리가 나오고, 캐릭터가 의상을 입고 따라 춤춥니다.</div>
       <div class="msg" id="hint" hidden></div>
       <div class="worn" id="wearing" aria-live="polite"></div>
       <div id="count" hidden></div>
@@ -191,6 +181,6 @@ body.big #count{right:auto;left:14px}
     </details>
   </div>
 </aside>
-<script type="module" src="app.js?v=7"></script>
+<script type="module" src="app.js?v=8"></script>
 </body>
 </html>
