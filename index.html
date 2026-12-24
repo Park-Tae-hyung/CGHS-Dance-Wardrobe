@@ -33,7 +33,7 @@ header{display:flex;align-items:center;gap:10px 18px;flex-wrap:wrap}
 #video{position:absolute;width:1px;height:1px;opacity:0;pointer-events:none}
 .msg{position:absolute;left:50%;bottom:16px;transform:translateX(-50%);background:var(--paper);border:2.5px solid var(--ink);border-radius:8px;padding:8px 16px;font-weight:700;max-width:min(92%,640px);width:max-content;text-align:center;word-break:keep-all}
 #hint{bottom:auto;top:16px;background:var(--lemon)}
-#idle{bottom:12px;font-weight:500}
+#idle{bottom:auto;top:12px;font-weight:500}#note{bottom:64px;z-index:1}
 .worn{position:absolute;left:14px;bottom:12px;background:var(--paper);border:2.5px solid var(--ink);border-radius:8px;padding:3px 14px;font-weight:800;font-size:clamp(15px,2cqw,24px);line-height:1.4}
 #count{position:absolute;right:14px;bottom:12px;background:var(--lemon);border:2.5px solid var(--ink);border-radius:8px;padding:1px 12px;font-weight:800}
 /* 옷걸이 봉 */
@@ -130,7 +130,7 @@ body.big #count{right:auto;left:14px;bottom:64px}
     <div class="frame">
       <canvas id="stage" role="img" aria-label="춤추는 사람에게 무대 옷을 입혀 보여 주는 화면"></canvas>
       <video id="video" playsinline muted></video>
-      <div class="msg" id="idle">카메라를 켜면 큰 화면에 우리가 나오고, 캐릭터가 의상을 입고 따라 춤춥니다.</div>
+      <div class="msg" id="idle">카메라를 켜면 큰 화면에 우리가 나옵니다.</div>
       <div class="msg" id="hint" hidden></div>
       <div class="worn" id="wearing" aria-live="polite"></div>
       <div id="count" hidden></div>
