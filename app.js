@@ -1,5 +1,5 @@
-import { OUTFITS, byId, buildRig, drawDancer, demoPose, posePoints, drawSpark, paintStage } from './outfits.js?v=4';
-import { ARTISTS, MORE_ARTISTS, SPOTIFY_CLIENT_ID } from './songs.js?v=4';
+import { OUTFITS, byId, teamColors, buildRig, drawDancer, demoPose, posePoints, drawSpark, paintStage } from './outfits.js?v=5';
+import { ARTISTS, MORE_ARTISTS, SPOTIFY_CLIENT_ID } from './songs.js?v=5';
 
 const $ = (s) => document.querySelector(s);
 const W = 1280, H = 720;
@@ -12,7 +12,7 @@ const store = {
 };
 
 const state = {
-  outfit: OUTFITS[0], view: 'camera', camera: false,
+  outfit: OUTFITS[0], pals: OUTFITS[0].palettes, colors: '', view: 'camera', camera: false,
   people: store.get('people', 4), quality: store.get('quality', 'full'), mirror: store.get('mirror', true), deviceId: store.get('device', ''),
   match: store.get('match', true), autoNext: store.get('autoNext', true),
 };
@@ -148,7 +148,7 @@ function animate(d, rig, dt, outfit) {
   const hands = [rig.a.hand, rig.b.hand];
   if (d.hands && dt > 0 && !reduced) hands.forEach((h, i) => {
     const s = Math.hypot(h.x - d.hands[i].x, h.y - d.hands[i].y) / u / dt;
-    if (s > 3.2 && s < 40 && sparks.length < 90 && Math.random() < 0.5) sparks.push({ x: h.x, y: h.y, vx: (Math.random() - 0.5) * u * 1.6, vy: -Math.random() * u * 1.2, r: u * (0.07 + Math.random() * 0.08), rot: Math.random() * 6, w: (Math.random() - 0.5) * 5, life: 1, kind: outfit.spark, pal: outfit.palettes[d.slot % outfit.palettes.length] });
+    if (s > 3.2 && s < 40 && sparks.length < 90 && Math.random() < 0.5) sparks.push({ x: h.x, y: h.y, vx: (Math.random() - 0.5) * u * 1.6, vy: -Math.random() * u * 1.2, r: u * (0.07 + Math.random() * 0.08), rot: Math.random() * 6, w: (Math.random() - 0.5) * 5, life: 1, kind: outfit.spark, pal: state.pals[d.slot % state.pals.length] });
   });
   d.hands = hands.map((h) => ({ ...h }));
 }
@@ -159,6 +159,31 @@ const backdrop = document.createElement('canvas'); backdrop.width = W; backdrop.
 function background() {
   if (backdropFor !== state.outfit.id) { const b = backdrop.getContext('2d'); b.globalAlpha = 1; paintStage(b, W, H, state.outfit); backdropFor = state.outfit.id; }
   ctx.drawImage(backdrop, 0, 0);
+}
+// 실제 카메라: 무대 뒤 큰 화면에 카메라 영상을 고치지 않고 그대로 보여 주고,
+// 앞에서는 캐릭터가 옷을 입고 각자의 동작을 따라 함. 영상 속 사람의 모습이나 옷은 바꾸지 않음
+const SCREEN = { x: 256, y: 18, w: 768, h: 432 }, SIZE = 62, FLOOR = 700;
+function bigScreen(crop) {
+  const { x, y, w, h } = SCREEN;
+  ctx.fillStyle = '#24164a'; ctx.beginPath(); ctx.roundRect(x - 12, y - 12, w + 24, h + 24, 16); ctx.fill();
+  ctx.fillRect(x + 90, y + h, 16, 90); ctx.fillRect(x + w - 106, y + h, 16, 90);
+  ctx.save(); ctx.beginPath(); ctx.roundRect(x, y, w, h, 6); ctx.clip();
+  if (state.mirror) { ctx.translate(2 * x + w, 0); ctx.scale(-1, 1); }
+  ctx.drawImage(video, crop.x * video.videoWidth, crop.y * video.videoHeight, crop.w * video.videoWidth, crop.h * video.videoHeight, x, y, w, h);
+  ctx.restore();
+}
+function onStage(items, dt) { // 화면 속 위치 순서대로 무대 앞에 세우고, 크기는 모두 같게
+  const ease = (k) => 1 - Math.exp(-dt * k), gap = Math.min(230, 1020 / items.length);
+  for (const { d, rig } of items) {
+    if (!d.on) d.on = { x: rig.hip.x, y: rig.hip.y, u: rig.u, fx: null };
+    d.on.x += (rig.hip.x - d.on.x) * ease(1.4); d.on.y += (rig.hip.y - d.on.y) * ease(1.1); d.on.u += (rig.u - d.on.u) * ease(3);
+  }
+  return [...items].sort((a, b) => a.d.on.x - b.d.on.x).map(({ d, rig }, i) => {
+    const o = d.on, goal = W / 2 + (i - (items.length - 1) / 2) * gap, k = SIZE / o.u;
+    o.fx = o.fx === null ? goal : o.fx + (goal - o.fx) * ease(4);
+    const lim = (v, m) => Math.max(-m, Math.min(m, v)), dx = lim((rig.hip.x - o.x) * k, 60), dy = lim((rig.hip.y - o.y) * k, 46);
+    return { d, rig: buildRig(rig.p.map((q) => ({ x: o.fx + dx + (q.x - rig.hip.x) * k, y: FLOOR - SIZE * 2.3 + dy + (q.y - rig.hip.y) * k, v: q.v }))) };
+  });
 }
 const demo = [0, 1, 2].map((i) => ({ slot: i, ...motion() }));
 let last = 0, lastVideo = -1, changedAt = -9, burst = false;
@@ -183,6 +208,7 @@ function frame(ms) {
     }
     if (state.view === 'camera' && toon) ctx.drawImage(toon.cv, 0, 0, W, H); else background();
     list = dancers.map((d) => ({ d, rig: buildRig(state.mirror ? d.p : flip(d.p)) }));
+    if (state.view === 'real') { bigScreen(crop); list = onStage(list, dt); }
     $('#count').textContent = landmarker ? `${dancers.length}명` : '';
   } else {
     background();
@@ -190,17 +216,17 @@ function frame(ms) {
     list = demo.map((d, i) => ({ d, rig: buildRig(demoPose(time, i, W * [0.5, 0.25, 0.75][i], H * [0.95, 0.89, 0.89][i], H * [0.74, 0.64, 0.64][i])) }));
   }
 
-  const asCharacter = !live || state.view === 'character';
+  const asCharacter = !live || state.view !== 'camera';
   list.sort((a, b) => a.rig.u - b.rig.u);
   for (const { d, rig } of list) {
     animate(d, rig, dt, state.outfit);
     const c = { x: rig.hip.x, y: Math.max(rig.a.f.y, rig.b.f.y) };
     if (asCharacter) { ctx.fillStyle = 'rgba(20,10,50,.28)'; ctx.beginPath(); ctx.ellipse(c.x, c.y + rig.u * 0.08, rig.u * 0.95, rig.u * 0.16, 0, 0, 7); ctx.fill(); }
-    drawDancer(ctx, rig, state.outfit, d.slot, { mode: asCharacter ? 'character' : 'camera', sway: d.sway, t, pop, restoreHands: asCharacter ? null : showHands });
+    drawDancer(ctx, rig, state.outfit, d.slot, { mode: asCharacter ? 'character' : 'camera', sway: d.sway, t, pop, restoreHands: asCharacter ? null : showHands, palettes: state.pals });
   }
   if (burst && !reduced) for (const { d, rig } of list) for (let i = 0; i < 12; i++) { // 옷을 갈아입는 순간 반짝이가 터짐
     const a = (i / 12) * 6.283, u = rig.u;
-    sparks.push({ x: rig.hip.x, y: rig.hip.y - u * 0.5, vx: Math.cos(a) * u * 2.6, vy: Math.sin(a) * u * 2.6 - u, r: u * 0.13, rot: a, w: 3, life: 1, kind: state.outfit.spark, pal: state.outfit.palettes[d.slot % state.outfit.palettes.length] });
+    sparks.push({ x: rig.hip.x, y: rig.hip.y - u * 0.5, vx: Math.cos(a) * u * 2.6, vy: Math.sin(a) * u * 2.6 - u, r: u * 0.13, rot: a, w: 3, life: 1, kind: state.outfit.spark, pal: state.pals[d.slot % state.pals.length] });
   }
   burst = false;
   for (let i = sparks.length - 1; i >= 0; i--) {
@@ -265,9 +291,9 @@ function hangers() {
     return b;
   }));
 }
-function wear(id) {
+function wear(id, colors = '') {
   if (!byId[id]) return;
-  if (state.outfit.id !== id) { state.outfit = byId[id]; changedAt = performance.now() / 1000; sparks.length = 0; burst = true; }
+  if (state.outfit.id !== id || state.colors !== colors) { state.outfit = byId[id]; state.colors = colors; state.pals = colors ? teamColors(colors) : byId[id].palettes; changedAt = performance.now() / 1000; sparks.length = 0; burst = true; }
   document.querySelectorAll('.hang').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.id === id)));
   const cur = document.querySelector(`.hang[data-id="${id}"]`), rail = $('#rail');
   if (cur) rail.scrollTo({ left: cur.offsetLeft - rail.clientWidth / 2 + cur.offsetWidth / 2, behavior: reduced ? 'auto' : 'smooth' });
@@ -298,7 +324,9 @@ function songRow(s, label, extra) {
   const li = document.createElement('li'), b = document.createElement('button');
   b.type = 'button'; b.className = 'song'; b.dataset.uri = s.uri;
   const name = document.createElement('span'), go = document.createElement('span');
-  name.textContent = label; go.className = 'go'; go.textContent = '재생'; b.append(name, go); b.onclick = () => play(s);
+  name.textContent = label;
+  if (s.colors) { const dots = document.createElement('span'); dots.className = 'dots'; dots.setAttribute('aria-hidden', 'true'); dots.append(...s.colors.split(' ').slice(0, 3).map((c) => { const i = document.createElement('i'); i.style.background = c; return i; })); b.append(dots); }
+  go.className = 'go'; go.textContent = '재생'; b.prepend(name); b.append(go); b.onclick = () => play(s);
   li.append(b); if (extra) li.append(extra); return li;
 }
 function songGroup(title, sub, outfit, rows) {
@@ -333,9 +361,10 @@ function sizeEmbed() { const f = document.querySelector('.player iframe'); if (f
 
 // 재생을 누르면 그 곡의 그룹에 맞춘 옷으로 바로 갈아입힘
 function play(s) {
+  s = builtIn.find((q) => q.uri === s.uri) || s; // 검색 결과라도 목록에 있는 곡이면 그 노래의 색을 씀
   if (s.link) keep(s);
   current = s; playing = false; wantPlay = true; startedAt = performance.now(); dressedFor = ''; mark(); sizeEmbed();
-  if (state.match && s.outfit) wear(s.outfit);
+  if (state.match && s.outfit) wear(s.outfit, s.colors);
   if (!player) { note('Spotify 재생기를 아직 불러오지 못했습니다. 잠시 뒤 다시 눌러 주세요.'); return; }
   (player.loadEntity || player.loadUri).call(player, s.uri);
   setTimeout(() => { if (wantPlay && current === s) player.play(); }, 900);
@@ -356,7 +385,7 @@ window.onSpotifyIframeApiReady = (api) => {
       const uri = e?.data?.playingURI || current?.uri; if (uri === dressedFor) return; dressedFor = uri;
       const song = queue().find((q) => q.uri === uri);
       if (song && isTrack(current?.uri)) { current = song; mark(); }
-      if (state.match) wear((song || current)?.outfit);
+      if (state.match) { const x = song || current; wear(x?.outfit, x?.colors); }
     });
     c.addListener('playback_update', (e) => {
       // 곡이 끝나면 Spotify 는 position 이 duration 과 같은 신호를 두 번 보냄 (isPaused 는 false 그대로)
@@ -450,7 +479,7 @@ function lookup(q) {
 function webResults() {
   const raw = $('#q').value.trim(), ready = web.q === raw;
   const sec = songGroup('Spotify 검색 결과', '', '', ready && web.items ? web.items.map((s) => {
-    const li = songRow(s, s.title), name = li.querySelector('.song span'), by = document.createElement('small'); by.textContent = `${s.by}, ${byId[s.outfit].name}`; name.append(by);
+    const li = songRow(s, s.title), name = li.querySelector('.song > span'), by = document.createElement('small'); by.textContent = `${s.by}, ${byId[s.outfit].name}`; name.append(by);
     if (s.cover) { const a = document.createElement('a'), im = document.createElement('img'); a.href = s.link; a.target = '_blank'; a.rel = 'noopener'; a.title = 'Spotify에서 열기'; im.src = s.cover; im.alt = `${s.title} 앨범 표지, Spotify에서 열기`; im.width = im.height = 44; a.append(im); li.prepend(a); }
     return li;
   }) : []);
@@ -473,7 +502,11 @@ function sync() {
   for (const b of document.querySelectorAll('[data-view]')) { b.setAttribute('aria-pressed', String(b.dataset.view === state.view)); if (b.dataset.view === 'camera') b.disabled = !toon; }
   $('#count').hidden = !state.camera; $('#idle').hidden = state.camera;
 }
-function setView(x) { if (x === 'camera' && !toon) return; state.view = x; sync(); }
+const VIEWS = ['real', 'camera', 'character'];
+function setView(x) {
+  if (x === 'camera' && !toon) return; state.view = x; for (const d of dancers) d.on = d.prev = d.hands = null; sync();
+  if (x === 'real' && state.camera) note('큰 화면에는 실제 모습이 그대로 나오고, 앞에서는 캐릭터가 옷을 입고 따라 춤춥니다.');
+}
 async function big() {
   const on = !document.body.classList.contains('big'); document.body.classList.toggle('big', on); $('#full').textContent = on ? '원래 크기' : '무대 크게';
   try { if (on) await document.documentElement.requestFullscreen(); else if (document.fullscreenElement) await document.exitFullscreen(); } catch { /* 전체 화면이 막혀도 큰 무대는 유지 */ }
@@ -495,13 +528,13 @@ $('#people').onchange = (e) => { state.people = +e.target.value; store.set('peop
 $('#quality').onchange = (e) => { state.quality = e.target.value; store.set('quality', state.quality); reload(); };
 $('#mirror').onchange = (e) => { state.mirror = e.target.checked; store.set('mirror', state.mirror); dancers = []; };
 $('#device').onchange = (e) => { state.deviceId = e.target.value; store.set('device', state.deviceId); if (state.camera) startCamera(); };
-$('#match').onchange = (e) => { state.match = e.target.checked; store.set('match', state.match); if (state.match && current) wear(current.outfit); };
+$('#match').onchange = (e) => { state.match = e.target.checked; store.set('match', state.match); if (state.match && current) wear(current.outfit, current.colors); };
 $('#auto').onchange = (e) => { state.autoNext = e.target.checked; store.set('autoNext', state.autoNext); };
 document.addEventListener('keydown', (e) => {
   if (e.ctrlKey || e.metaKey || e.altKey || /INPUT|SELECT|TEXTAREA/.test(e.target.tagName)) return;
   if (/^[1-8]$/.test(e.key)) wear(OUTFITS[e.key - 1].id);
   else if (e.key === 'PageDown') { e.preventDefault(); step(1); } else if (e.key === 'PageUp') { e.preventDefault(); step(-1); }
-  else if (e.code === 'KeyF') big(); else if (e.code === 'KeyV') setView(state.view === 'camera' ? 'character' : 'camera'); else if (e.code === 'KeyC') $('#cam').click();
+  else if (e.code === 'KeyF') big(); else if (e.code === 'KeyV') setView(VIEWS.filter((x) => x !== 'camera' || toon).find((x, i, a) => a[(i + a.length - 1) % a.length] === state.view)); else if (e.code === 'KeyC') $('#cam').click();
 });
 addEventListener('pagehide', stopStream);
 

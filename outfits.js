@@ -524,6 +524,15 @@ export const OUTFITS = [
 ];
 export const byId = Object.fromEntries(OUTFITS.map((o) => [o.id, o]));
 
+// 노래 색 하나로 네 명 분의 옷을 만듦. 겉옷 밝기만 달리해서 한 팀처럼 보이게 함
+export function teamColors(text) {
+  const [a, b, s, l, k, p] = text.split(' '), rgb = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
+  const blend = (h, to, t) => { const x = rgb(h), y = rgb(to); return '#' + x.map((v0, i) => Math.round(v0 + (y[i] - v0) * t).toString(16).padStart(2, '0')).join(''); };
+  const light = rgb(a).reduce((x, y) => x + y) / 765, dark = light < 0.36;
+  const shift = [(h) => h, (h) => blend(h, '#ffffff', light > 0.8 ? 0.6 : 0.4), (h) => (dark ? blend(h, '#ffffff', 0.2) : light > 0.66 ? blend(h, b, 0.42) : blend(h, INK, 0.26)), (h) => blend(h, b, 0.2)];
+  return shift.map((f) => ({ a: f(a), b, s, l: l === a ? f(l) : l, k, p: p || l }));
+}
+
 // ---------- 캐릭터 얼굴과 손 ----------
 const LOOKS = [
   { skin: '#ffdcc2', hair: '#4a2b22', style: 'bob' },
@@ -559,9 +568,9 @@ function drawHead(d, look, t) {
 
 // ---------- 한 사람 그리기 ----------
 // mode: 'camera' 는 옷만(얼굴과 손은 만화 카메라 화면이 보임), 'character' 는 캐릭터 전체, 'hanger' 는 옷만
-export function drawDancer(ctx, rig, outfit, slot, { mode, sway = v(0, 0), t = 0, pop = 0, restoreHands } = {}) {
+export function drawDancer(ctx, rig, outfit, slot, { mode, sway = v(0, 0), t = 0, pop = 0, restoreHands, palettes = outfit.palettes } = {}) {
   const look = LOOKS[slot % LOOKS.length];
-  const pal = outfit.palettes[slot % outfit.palettes.length];
+  const pal = palettes[slot % palettes.length];
   const d = new Pen(ctx, rig, pal, sway);
   const chibi = mode === 'character';
   d.headR = rig.u * (chibi ? 0.36 : 0.27);

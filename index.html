@@ -28,7 +28,8 @@ header{display:flex;align-items:center;gap:10px 18px;flex-wrap:wrap}
 #cam:hover{background:#d9226a}
 #cam[aria-pressed=true]{background:var(--paper);color:var(--ink)}
 .pair{display:flex}
-.pair .btn:first-child{border-radius:8px 0 0 8px;border-right-width:0}
+.pair .btn{border-radius:0}.pair .btn+.btn{border-left-width:0}
+.pair .btn:first-child{border-radius:8px 0 0 8px}
 .pair .btn:last-child{border-radius:0 8px 8px 0}
 .pair .btn[aria-pressed=true]{background:var(--ink);color:#fff}
 .pair .btn:disabled{opacity:.45;cursor:not-allowed}
@@ -82,6 +83,7 @@ input[type=checkbox]{width:20px;height:20px;accent-color:var(--pink);margin:0;fl
 .sub{border-top:1.5px solid #dfe2f7;margin:4px 0 0;padding-top:10px;font-weight:800}
 #home{font-size:13px;overflow-wrap:anywhere;user-select:all;background:#eef0ff;border-radius:6px;padding:6px 8px}
 .two{display:flex;gap:8px}.two .btn{flex:1;padding:4px 10px}
+.dots{flex:none;display:flex;margin-left:auto}.dots i{width:15px;height:15px;border:1.5px solid var(--ink);border-radius:50%;margin-left:-4px}
 .go{flex:none;border:2px solid var(--ink);border-radius:6px;padding:1px 10px;font-size:14px;font-weight:700;background:#fff}
 .song:hover .go{background:var(--pink);color:#fff}
 .song[aria-current=true] .go{background:var(--ink);color:#fff}
@@ -126,6 +128,7 @@ body.big #count{right:auto;left:14px}
     <div class="tools">
       <button class="btn" id="cam" type="button" aria-pressed="false">카메라 켜기</button>
       <div class="pair" role="group" aria-label="보기 방식">
+        <button class="btn" type="button" data-view="real" aria-pressed="false">실제 카메라</button>
         <button class="btn" type="button" data-view="camera" aria-pressed="true">만화 카메라</button>
         <button class="btn" type="button" data-view="character" aria-pressed="false">캐릭터</button>
       </div>
@@ -188,6 +191,6 @@ body.big #count{right:auto;left:14px}
     </details>
   </div>
 </aside>
-<script type="module" src="app.js?v=4"></script>
+<script type="module" src="app.js?v=5"></script>
 </body>
 </html>
