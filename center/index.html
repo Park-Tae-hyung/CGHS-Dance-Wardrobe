@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>오늘의 센터 5 · 우리들의 댄스 무대</title>
+<link rel="preconnect" href="https://open.spotify.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Bagel+Fat+One&family=IBM+Plex+Sans+KR:wght@400;500;600;700&display=swap" rel="stylesheet">
 <style>
@@ -268,9 +269,17 @@ body.oncam #player{max-height:calc(100vh - 146px);overflow:auto}
 #player #song5{max-width:65%}
 body.oncam #tracking{z-index:5}
 body.oncam #tuning #fit{white-space:nowrap}
-@media(max-width:820px){body:not(.oncam) #now{top:210px}body.oncam #player{right:9px;left:auto;max-width:min(340px,calc(100vw - 18px))}body.oncam #player:not(.expanded).waiting{display:none}#player .row{gap:5px;flex-wrap:wrap}#player .btn{font-size:12px;padding:0 8px}}
+@media(max-width:820px){body:not(.oncam) #now{top:210px}body.oncam #player{right:9px;left:auto;max-width:min(340px,calc(100vw - 18px))}body.oncam #player:not(.expanded).waiting{display:block}#player .row{gap:5px;flex-wrap:wrap}#player .btn{font-size:12px;padding:0 8px}}
 @media(max-width:600px){body.oncam #tools #playerToggle{gap:4px}body.oncam #tools #playerToggle:before{width:6px;height:6px}#start{z-index:5}body:not(.oncam) #player{max-height:36vh;overflow:auto}body:not(.oncam) #now{max-width:96vw}}
 @media(max-height:700px){#start{z-index:5}body:not(.oncam) #player{max-height:41vh;overflow:auto}}
+/* Keep the Spotify frame laid out while it initializes in camera mode. */
+body.oncam #player:not(.expanded):not(.waiting){display:block;visibility:hidden;pointer-events:none}
+#player.needsPlay{z-index:7}
+#player.needsPlay #embed{outline:2px solid #168650;outline-offset:1px}
+#player.needsPlay #audioState{color:#813810}
+#player.needsPlay #recover5{flex:none}
+#player #direct5{padding:3px 0}
+@media(max-width:820px){body.oncam #player.waiting{top:64px}}
 </style>
 </head>
 <body>
@@ -297,7 +306,7 @@ body.oncam #tuning #fit{white-space:nowrap}
 
 <section id="start" class="card">
  <div class="startBrand"><span id="v3label">VER. 5</span> 오늘의 센터</div><h2>오늘은 우리가 센터</h2>
- <p>옷장을 열어 의상을 고르면 해당 곡을 Spotify로 재생해요. 자동 댄스에서는 내 얼굴로 춤출 수 있어요.</p>
+ <p>의상을 고르면 Spotify에서 노래가 시작돼요. 소리가 나지 않으면 Spotify 창에서 ▶를 눌러 주세요.</p>
 <button class="btn go" id="cam"><svg viewBox="0 0 24 24"><path d="m3 6 5-3q4 5 8 0l5 3 2 5-5 2v8H6v-8l-5-2z"/></svg>무대 의상 입고 춤추기</button>
  <button class="btn" id="autoCam"><svg viewBox="0 0 24 24"><rect x="2" y="5" width="14" height="14" rx="3"/><path d="m16 10 6-4v12l-6-4"/></svg>내 얼굴로 자동 댄스</button>
  <button class="btn" id="nocam">카메라 없이 둘러보기</button>
@@ -2609,118 +2618,159 @@ function status5(kind,txt){
  $('playerToggle').dataset.kind=kind;$('playerToggle').title=txt;
  $('recover5').hidden=!['blocked','error'].includes(kind);
  $('player').classList.toggle('waiting',kind==='loading');
+ $('player').classList.toggle('needsPlay',kind==='blocked'||kind==='error');
 }
 function expose5(){
  if(state.cam&&!document.body.matches('.clean,.shoot')&&!$('player').classList.contains('expanded'))pane('playerToggle','expanded',$('player'))
 }
 function blocked5(kind='blocked'){
- clearTimeout(alert5);
- status5(kind,kind==='error'?'Spotify 연결을 확인해 주세요':'Spotify에서 재생을 눌러 주세요');
+ clearTimers5();
+ status5(kind,kind==='error'?'Spotify 연결을 확인해 주세요':'위 Spotify 창에서 ▶를 눌러 주세요');
  if(wish5){expose5();say(kind==='error'?'Spotify 연결이 끊겼어요. 음악 창에서 다시 연결할 수 있어요.':'자동 재생이 제한됐어요. 음악 창에서 ▶를 눌러 주세요.',4200)}
 }
 function setLink5(uri){
- $('direct5').href=direct5(uri);$('direct5').title='Spotify에서 열기';
+ $('direct5').href=direct5(uri);$('direct5').title='선택한 곡을 Spotify에서 열기';
  $('resetSong5').hidden=!saved[state.song.id];
  $('song5').textContent=state.song.group+' · '+state.song.title;
 }
+// A click can arrive before the SDK, during iframe creation, or during a track swap.
+// Keep the manual gesture, the ready signal and the watchdog separate.
+let mounting5=false;
+function current5(req,c=ctrl){
+ return !!req&&pending&&wish5===req&&req.id===order5&&ctrl===c
+}
+function clearTimers5(){
+ clearTimeout(alert5);
+ if(wish5)for(const k of ['check','retry','grace'])clearTimeout(wish5[k])
+}
 function resetRequest5(){
- clearTimeout(alert5);pending=false;wish5=null;last5=null;paused5=false;++order5
+ clearTimers5();pending=false;wish5=null;last5=null;paused5=false;++order5
+}
+function deadline5(req,delay=9000){
+ clearTimeout(alert5);
+ alert5=setTimeout(()=>{
+  if(!current5(req))return;
+  if(!ready&&ctrl&&!req.rebuilt){rebuild5(req);return}
+  blocked5(ctrl&&ready?'blocked':'error')
+ },delay)
+}
+function rebuild5(req){
+ if(!current5(req))return;
+ if(req.rebuilt){loaded='';blocked5('error');return}
+ req.rebuilt=true;clearTimers5();req.check=0;req.retry=0;req.kicks=0;req.signals=0;
+ status5('loading','Spotify 다시 연결 중');deadline5(req);connect(true)
 }
 function connect(force=false){
  if(window.SPOTIFY_OFF)return;
  if(force){
-  ++player5;clearTimeout(load5);clearTimeout(alert5);
+  ++player5;clearTimeout(load5);
   try{ctrl?.destroy?.()}catch{}
-  ctrl=null;loaded='';playingUri='';ready=false;
+  ctrl=null;loaded='';playingUri='';ready=false;mounting5=false;
   const spot=document.createElement('div');spot.id='spot';$('embed').replaceChildren(spot);
   if(!api){script5?.remove();script5=null}
  }
- if(ctrl)return;
+ if(ctrl||mounting5)return;
  if(api){mount();return}
  if(script5)return;
  const script=document.createElement('script');script5=script;
  window.onSpotifyIframeApiReady=A=>{
-  if(script!==script5||ctrl)return;
+  if(script!==script5||ctrl||mounting5)return;
   api=A;mount()
  };
  script.src='https://open.spotify.com/embed/iframe-api/v1';script.async=true;
  script.onerror=()=>{if(script!==script5||ctrl)return;script5=null;clearTimeout(load5);blocked5('error')};
- load5=setTimeout(()=>{if(!ctrl)blocked5('error')},9500);
+ load5=setTimeout(()=>{if(!ctrl)blocked5('error')},10000);
  document.head.append(script)
 }
 function mount(){
- if(!api||ctrl)return;
+ if(!api||ctrl||mounting5)return;
  const initial=wish5?.uri||uriOf(state.song),id=++player5;
- loaded=initial;ready=false;
+ loaded=initial;ready=false;mounting5=true;
  clearTimeout(load5);
- load5=setTimeout(()=>{if(id===player5&&!ready)blocked5('error')},9000);
+ load5=setTimeout(()=>{if(id===player5&&!ready&&!pending)blocked5('error')},11000);
  try{
   api.createController($('spot'),{uri:initial,width:'100%',height:80},c=>{
    if(id!==player5){try{c.destroy?.()}catch{}return}
-   ctrl=c;
+   mounting5=false;ctrl=c;
    const on=(name,fn)=>c.addListener(name,e=>{if(id===player5&&ctrl===c)fn(e?.data||{})});
    on('ready',()=>{
     clearTimeout(load5);ready=true;
     if(pending&&wish5)sendRequest5(wish5,'ready');
-    else if(!clock.playing&&!paused5)status5('ready','Spotify 준비됨')
+    else if(!clock.playing&&!paused5&&clock.src==='idle')status5('ready','의상을 고르면 자동 재생')
    });
    on('playback_started',d=>onPlay({...d,isPaused:false,isBuffering:false},true));
    on('playback_update',d=>onPlay(d,false));
-   if(pending&&wish5){
-    const initialRequest=wish5;
-    if(loaded!==initialRequest.uri)sendRequest5(initialRequest,'mount');
-    else setTimeout(()=>{if(initialRequest===wish5&&pending&&!initialRequest.kicks)sendRequest5(initialRequest,'mount')},1000)
-   }
+   if(pending&&wish5)sendRequest5(wish5,'mount')
   })
- }catch(e){if(id===player5)blocked5('error')}
+ }catch(e){if(id===player5){mounting5=false;loaded='';blocked5('error')}}
 }
 function requestTrack5(uri,action='start'){
  if(!uri)return;
  stopDrum();
  if(action==='start'&&loaded===uri&&clock.src==='spotify'&&clock.playing&&!pending&&!paused5){
-  setLink5(uri);status5('playing','Spotify 재생 중');return
+  setLink5(uri);return
  }
+ const recover=$('audioState').dataset.kind==='error'||(pending&&ctrl&&!ready&&loaded!==uri);
  resetRequest5();pending=true;setLink5(uri);
- const req=wish5={uri,action,id:order5,kicks:0,swaps:0,at:performance.now()};
- status5('loading','Spotify 연결 중');clearTimeout(alert5);
- alert5=setTimeout(()=>{if(req===wish5&&pending)blocked5(ctrl?'blocked':'error')},5000);
+ const req=wish5={uri,action,id:order5,kicks:0,signals:0,rebuilt:false};
+ status5('loading','Spotify에서 곡 불러오는 중');deadline5(req);
+ if(recover){connect(true);return}
  if(!ctrl){connect();return}
  sendRequest5(req,'tap')
 }
+function kick5(req,c){
+ if(!current5(req,c)||loaded!==req.uri)return;
+ req.kicks++;req.lastKick=performance.now();
+ const handle=e=>{
+  if(!current5(req,c))return;
+  if(e?.name==='NotAllowedError'&&ready)blocked5()
+ };
+ try{
+  const fn=req.action==='resume'&&c.resume?c.resume:c.play;
+  const result=fn.call(c);result?.catch?.(handle)
+ }catch(e){handle(e)}
+}
 function sendRequest5(req,why){
- if(!ctrl||!pending||req!==wish5||req.id!==order5)return;
+ if(!ctrl||!current5(req))return;
  const c=ctrl,changed=loaded!==req.uri;
  if(changed){
-  const before=loaded;loaded=req.uri;playingUri='';last5=null;ready=false;req.swaps++;
+  loaded=req.uri;playingUri='';last5=null;ready=false;
   if(clock.src==='spotify')setClock('idle',0,false);
+  // Invalidate the previous track before invoking any SDK callbacks.
   try{
    const load=c.loadEntity||c.loadUri;
    if(typeof load!=='function')throw Error('Spotify Embed');
-   const response=load.call(c,req.uri);
-   response?.catch?.(()=>{if(req===wish5&&pending)blocked5('error')})
-  }catch(e){
-   loaded=before;
-   if(req.swaps<2){connect(true);return}
-   blocked5('error');return
-  }
+   const result=load.call(c,req.uri);
+   result?.catch?.(()=>{if(current5(req,c))rebuild5(req)})
+  }catch(e){if(current5(req,c))rebuild5(req);return}
  }
- // Try within the initiating button gesture, then retry when that entity is ready.
- if(!pending||req!==wish5||req.kicks>=2)return;
- // A ready event and a paused loading update often arrive as a pair.
- // Let the initiating play settle before allowing one coalesced retry.
- if(req.kicks&&(why==='ready'||why==='loaded')){
-  if(!req.check)req.check=setTimeout(()=>sendRequest5(req,'retry'),240);
+ if(!current5(req,c))return;
+ if(why==='tap'||why==='mount'){
+  // Synchronous attempt within the wardrobe click. It may be dropped before ready.
+  if(!req.kicks)kick5(req,c);
+  if(!current5(req,c))return;
+  if(ready){sendRequest5(req,'ready');return}
+  // Some players emit no per-track ready. A timeout does not consume that signal.
+  req.retry=setTimeout(()=>{if(current5(req,c)&&!req.signals)kick5(req,c)},1250);
   return
  }
- req.kicks++;
- try{
-  const fn=req.action==='resume'&&c.resume?c.resume:c.play;
-  const result=fn.call(c);
-  result?.catch?.(()=>{if(req===wish5&&pending&&ready)blocked5()})
- }catch(e){if(ready)blocked5()}
- if(req.kicks===1) setTimeout(()=>{
-  if(pending&&req===wish5&&req.kicks<2)sendRequest5(req,'wait')
- },1150)
+ // A matching paused update can be the only signal when swapping tracks.
+ // A late ready may follow it. Coalesce simultaneous notifications and stop
+ // all retries on playback, manual pause, practice mode or a new choice.
+ const bit=why==='ready'?1:2;
+ if(req.signals&bit)return;
+ req.signals|=bit;ready=true;clearTimeout(load5);clearTimeout(req.retry);
+ if(!req.grace){
+  deadline5(req,4500);
+  req.grace=setTimeout(()=>{if(current5(req,c))expose5()},2100)
+ }
+ if(req.check)return;
+ const wait=Math.max(0,180-(performance.now()-(req.lastKick??-1000)));
+ req.check=setTimeout(()=>{
+  req.check=0;
+  if(!current5(req,c))return;
+  kick5(req,c)
+ },wait)
 }
 function accepted5(u){
  const requested=wish5?.uri||loaded;
@@ -2742,12 +2792,12 @@ function onPlay(d,started=false){
  if(clock.src==='drum'||!accepted5(u))return;
  const on=started||d.isPaused===false&&!d.isBuffering;
  if(pending&&!on){
-  if(d.isPaused&&!d.isBuffering&&wish5&&wish5.kicks<2&&u===wish5.uri)sendRequest5(wish5,'loaded');
+  if(d.isPaused&&!d.isBuffering&&wish5&&u)sendRequest5(wish5,'loaded');
   return
  }
  if(!on&&!playingUri&&!clock.playing)return;
  if(on){
-  clearTimeout(alert5);clearTimeout(load5);
+  clearTimers5();clearTimeout(load5);
   pending=false;ready=true;paused5=false;heard(u);
   if(d.duration>0&&d.duration<=31000){
    if($('audioState').textContent!=='Spotify 미리듣기')expose5();
@@ -2779,7 +2829,6 @@ function stopForPractice5(){
 function linkHandlers5(){
  $('recover5').onclick=()=>{
   const uri=wish5?.uri||uriOf(state.song);
-  if(!ctrl||$('audioState').dataset.kind==='error')connect(true);
   requestTrack5(uri)
  };
  $('linkopen').onclick=()=>{const h=$('linkbox').hidden;$('linkbox').hidden=!h;$('linkopen').setAttribute('aria-expanded',String(h));if(h)$('link').focus()};
@@ -2813,7 +2862,10 @@ function tick(){
 /* ───────── choosing songs ───────── */
 let sayT=0;function say(t,ms=3000){const e=$('say');e.textContent=t;e.classList.add('on');clearTimeout(sayT);if(ms)sayT=setTimeout(()=>e.classList.remove('on'),ms)}
 function choose(s,o={}){
- const was=state.song;state.song=s;if(!o.keepLooks)for(const m of mem.values())m.pick=0;
+ const was=state.song;state.song=s;
+ // Invoke Spotify before any costume decoding or synchronous layout.
+ if(!o.keep&&o.play!==false)requestTrack5(uriOf(s));
+ if(!o.keepLooks)for(const m of mem.values())m.pick=0;
  document.documentElement.style.setProperty('--accent',s.accent);accent=hex(s.glow||s.accent);
  $('who').textContent=s.group+'  ·  '+s.scene;$('what').textContent=s.title;const n=$('now');n.classList.remove('pop');void n.offsetWidth;n.classList.add('pop');
  for(const b of document.querySelectorAll('.song'))b.setAttribute('aria-current',String(+b.dataset.id===s.id));
@@ -2821,7 +2873,6 @@ function choose(s,o={}){
  look(s.id);loadStage(s.id);store.off=store.get('off',{})[s.id]||0;store.set('last',s.id);
  setLink5(o.keep&&loaded?loaded:uriOf(s));
  if(s!==was)for(const h of hits)burst(h.x,h.y,36,h.r*.7);
- if(!o.keep&&o.play!==false)requestTrack5(uriOf(s));
  const i=SONGS.indexOf(s);for(const d of [1])look(SONGS[(i+d)%SONGS.length].id);
 }
 function next(d,auto){const l=visible();let i=l.indexOf(state.song);for(let n=0;n<l.length;n++){i=(i+d+l.length)%l.length;if(!auto||uriOf(l[i]))break}choose(l[i])}
