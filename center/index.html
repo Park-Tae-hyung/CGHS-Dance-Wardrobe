@@ -280,6 +280,29 @@ body.oncam #player:not(.expanded):not(.waiting){display:block;visibility:hidden;
 #player.needsPlay #recover5{flex:none}
 #player #direct5{padding:3px 0}
 @media(max-width:820px){body.oncam #player.waiting{top:64px}}
+body.wardrobeOnly #stage{
+ height:calc(100% - 242px);background-color:#181122;
+ background-size:auto 86%,cover,cover;background-repeat:no-repeat;background-position:center
+}
+body.wardrobeOnly #tools>:not(#team):not(#liteInfo),body.wardrobeOnly #player :is(#tap,#drum){display:none!important}
+body.wardrobeOnly #liteInfo{font-size:13px;line-height:1.35;color:#55495c;white-space:normal;flex:1;min-width:0}
+body.wardrobeOnly #liteInfo b{color:var(--accent);margin-right:6px}
+body.wardrobeOnly #tools{align-items:center}
+@media(max-width:1100px) and (min-width:821px){
+ body.wardrobeOnly #stage{background-position:42% center,center,center}
+}
+@media(max-width:820px){
+ body.wardrobeOnly #stage{height:calc(100% - 199px);background-position:50% 92%,center,center;background-size:auto 57%,cover,cover}
+ body.wardrobeOnly #liteInfo{font-size:11px;min-width:136px}
+ body.wardrobeOnly #team{max-width:106px}
+ body.wardrobeOnly #now{top:207px;left:12px;max-width:38vw}
+ body.wardrobeOnly #now p{font-size:12px}
+}
+@media(max-height:620px){
+ body.wardrobeOnly #stage{height:calc(100% - 151px);background-position:35% center,center,center;background-size:auto 85%,cover,cover}
+ body.wardrobeOnly #now{top:12px;max-width:24vw}
+ body.wardrobeOnly #now p{font-size:11px}
+}
 </style>
 </head>
 <body>
@@ -331,6 +354,7 @@ body.oncam #player:not(.expanded):not(.waiting){display:block;visibility:hidden;
   
 <button class="room btn" id="fit" aria-pressed="true" title="지금 보이는 사람에게 한 번 맞춘 뒤 구도 고정 (F)">한 번 맞춤</button>
   <select id="team" aria-label="그룹 고르기"></select>
+  <small id="liteInfo" hidden><b>옷장 미리보기</b> 의상을 고르면 Spotify에서 재생돼요. 카메라 무대에는 WebGL 2가 필요해요.</small>
   <div class="end">
    <button class="btn" id="camtoggle" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M3 7h12v10H3zM15 11l6-4v10l-6-4z"/></svg><span>카메라</span></button>
    <button class="btn" id="shot"><svg viewBox="0 0 24 24"><path d="M4 8h4l2-3h4l2 3h4v11H4z"/><circle cx="12" cy="13" r="3.4"/></svg>사진</button>
@@ -507,8 +531,14 @@ let W=1280,H=720;
 /* ───────── WebGL ───────── */
 const canvas=$('stage');
 const gl=canvas.getContext('webgl2',{alpha:false,antialias:false,premultipliedAlpha:true,preserveDrawingBuffer:false});
-if(!gl)document.body.insertAdjacentHTML('beforeend','<div class="card" style="position:fixed;inset:30% 10%;padding:24px">이 브라우저에서는 무대를 그릴 수 없어요. 최신 크롬이나 엣지로 열어 주세요.</div>');
+// Keep the wardrobe and the Spotify transport available without WebGL 2.
+if(!gl){
+ document.body.classList.add('wardrobeOnly');
+ $('start').hidden=true;
+ $('liteInfo').hidden=false;
+}
 function program(vs,fs){
+ if(!gl)return null;
  const p=gl.createProgram();
  for(const [t,s] of [[gl.VERTEX_SHADER,vs],[gl.FRAGMENT_SHADER,fs]]){const o=gl.createShader(t);gl.shaderSource(o,'#version 300 es\nprecision highp float;\n'+s);gl.compileShader(o);if(!gl.getShaderParameter(o,gl.COMPILE_STATUS))throw Error(gl.getShaderInfoLog(o)+s);gl.attachShader(p,o)}
  gl.bindAttribLocation(p,0,'pos');gl.bindAttribLocation(p,1,'uv');gl.linkProgram(p);
@@ -621,10 +651,10 @@ P.shadow=program(VS,`in vec2 t;out vec4 o;uniform float strength;void main(){flo
 P.dot=program(`in vec2 pos;in vec2 uv;uniform vec2 size;out vec2 t;void main(){t=uv;gl_Position=vec4(pos.x/size.x*2.-1.,1.-pos.y/size.y*2.,0,1);gl_PointSize=uv.x;}`,
 `in vec2 t;out vec4 o;uniform vec3 color;void main(){vec2 p=gl_PointCoord*2.-1.;float s=max(0.,1.-abs(p.x)*9.-abs(p.y)*.9)+max(0.,1.-abs(p.y)*9.-abs(p.x)*.9);s=max(s,smoothstep(.28,0.,length(p)));o=vec4(mix(color,vec3(1),s*.6)*s,0.)*t.y;}`);
 
-const vao=gl.createVertexArray();gl.bindVertexArray(vao);
-const bPos=gl.createBuffer(),bUv=gl.createBuffer(),bIdx=gl.createBuffer();
-gl.enableVertexAttribArray(0);gl.enableVertexAttribArray(1);
-gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,bIdx);
+const vao=gl?.createVertexArray();gl?.bindVertexArray(vao);
+const bPos=gl?.createBuffer(),bUv=gl?.createBuffer(),bIdx=gl?.createBuffer();
+if(gl){gl.enableVertexAttribArray(0);gl.enableVertexAttribArray(1);
+gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,bIdx)}
 function geometry(pos,uv,idx){
  gl.bindBuffer(gl.ARRAY_BUFFER,bPos);gl.bufferData(gl.ARRAY_BUFFER,pos,gl.STREAM_DRAW);gl.vertexAttribPointer(0,2,gl.FLOAT,false,0,0);
  gl.bindBuffer(gl.ARRAY_BUFFER,bUv);gl.bufferData(gl.ARRAY_BUFFER,uv,gl.STREAM_DRAW);gl.vertexAttribPointer(1,2,gl.FLOAT,false,0,0);
@@ -641,9 +671,10 @@ function texture(src,mips){
  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,mips?gl.LINEAR_MIPMAP_LINEAR:gl.LINEAR);if(mips)gl.generateMipmap(gl.TEXTURE_2D);
  return t;
 }
-const blank=(()=>{const c=document.createElement('canvas');c.width=c.height=2;return texture(c)})();
-let fbo=gl.createFramebuffer(),fboTex=null,fboCloth=null,quality=1;
+const blank=gl&&(()=>{const c=document.createElement('canvas');c.width=c.height=2;return texture(c)})();
+let fbo=gl?.createFramebuffer(),fboTex=null,fboCloth=null,quality=1;
 function resize(){
+ if(!gl)return;
  const w=innerWidth,h=innerHeight,k=Math.min(Math.min(devicePixelRatio||1,1.5),1600/w,1000/h)*quality;
  W=Math.max(320,Math.round(w*k));H=Math.max(240,Math.round(h*k));canvas.width=W;canvas.height=H;
  const make=old=>{if(old)gl.deleteTexture(old);const t=gl.createTexture();gl.activeTexture(gl.TEXTURE7);gl.bindTexture(gl.TEXTURE_2D,t);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,W,H,0,gl.RGBA,gl.UNSIGNED_BYTE,null);
@@ -3025,10 +3056,16 @@ function choose(s,o={}){
  $('who').textContent=s.group+'  ·  '+s.scene;$('what').textContent=s.title;const n=$('now');n.classList.remove('pop');void n.offsetWidth;n.classList.add('pop');
  for(const b of document.querySelectorAll('.song'))b.setAttribute('aria-current',String(+b.dataset.id===s.id));
  const b=document.querySelector(`.song[data-id="${s.id}"]`);if(b&&!b.hidden)$('rail').scrollTo({left:b.offsetLeft-$('rail').clientWidth/2+46,behavior:calm?'auto':'smooth'});
- look(s.id);loadStage(s.id);store.off=store.get('off',{})[s.id]||0;store.set('last',s.id);
+ if(gl){look(s.id);loadStage(s.id)}
+ else{
+  const url=id=>'url("data:image/webp;base64,'+$(id+s.id).textContent.trim()+'")';
+  canvas.style.backgroundImage=url('c')+',linear-gradient(90deg,#10092188,#10092110 45%,#10092155),'+url('b');
+  canvas.setAttribute('aria-label',s.group+' '+s.title+' 무대 의상');
+ }
+ store.off=store.get('off',{})[s.id]||0;store.set('last',s.id);
  setLink5(o.keep&&loaded?loaded:uriOf(s));
  if(s!==was)for(const h of hits)burst(h.x,h.y,36,h.r*.7);
- const i=SONGS.indexOf(s);for(const d of [1])look(SONGS[(i+d)%SONGS.length].id);
+ if(gl)look(SONGS[(SONGS.indexOf(s)+1)%SONGS.length].id);
 }
 function next(d,auto){const l=visible();let i=l.indexOf(state.song);for(let n=0;n<l.length;n++){i=(i+d+l.length)%l.length;if(!auto||uriOf(l[i]))break}choose(l[i])}
 const visible=()=>{const t=$('team').value;const l=SONGS.filter(s=>!t||s.side===t||s.group===t);return l.length?l:SONGS};
@@ -3081,7 +3118,7 @@ canvas.onclick=e=>{const x=e.clientX/innerWidth*W,y=e.clientY/innerHeight*H,h=hi
   m.pick=song.id;choose(song,{keepLooks:true})
  }else choose(song);
  burst(h.x,h.y,40,h.r*.7)};
-addEventListener('keydown',e=>{if(/INPUT|SELECT/.test(e.target.tagName)||e.ctrlKey||e.metaKey||e.altKey)return;const f={ArrowRight:()=>next(1),ArrowLeft:()=>next(-1),' ':()=>clock.src==='drum'?stopDrum():playSong(),h:()=>clean(!document.body.classList.contains('clean')),t:tapBeat,p:photo,f:()=>$('fit').click(),b:()=>$('bgToggle').click(),m:()=>setMode(state.mode==='live'?'auto':'live')}[e.key.length===1?e.key.toLowerCase():e.key];if(f&&!(e.key===' '&&e.target.tagName==='BUTTON')){e.preventDefault();f()}});
+addEventListener('keydown',e=>{if(/INPUT|SELECT/.test(e.target.tagName)||e.ctrlKey||e.metaKey||e.altKey)return;if(!gl&&!['ArrowRight','ArrowLeft',' '].includes(e.key))return;const f={ArrowRight:()=>next(1),ArrowLeft:()=>next(-1),' ':()=>clock.src==='drum'?stopDrum():playSong(),h:()=>clean(!document.body.classList.contains('clean')),t:tapBeat,p:photo,f:()=>$('fit').click(),b:()=>$('bgToggle').click(),m:()=>setMode(state.mode==='live'?'auto':'live')}[e.key.length===1?e.key.toLowerCase():e.key];if(f&&!(e.key===' '&&e.target.tagName==='BUTTON')){e.preventDefault();f()}});
 
 (function rail(){
  const t=$('team');t.add(new Option('모든 그룹',''));t.add(new Option('걸그룹','g'));t.add(new Option('보이그룹','b'));for(const g of new Set(SONGS.map(s=>s.group)))t.add(new Option(g,g));
@@ -3125,7 +3162,7 @@ $('widthAdj').oninput=e=>{state.width=+e.target.value/100;$('widthShow').textCon
 $('raiseAdj').oninput=e=>{state.offset=-e.target.value/100;$('raiseShow').textContent=e.target.value};
 $('resetFit').onclick=()=>{for(const [name,value] of [['widthAdj',100],['zoom',100],['raiseAdj',0],['faceSize',100]]){$(name).value=value;$(name).dispatchEvent(new Event('input'))}for(const p of people)delete p.bodyFit4;resetView5();updateLiveControls()};
 $('rail').addEventListener('click',e=>{if(state.cam&&document.body.classList.contains('rackOpen')&&e.target.closest('.song'))pane('rack','rackOpen')});
-art=crewArt();setCrew(2);
+if(gl)art=crewArt();setCrew(2);
 updateLiveControls();
 canvas.addEventListener('webglcontextlost',e=>{
  e.preventDefault();closeCam();if(rec&&rec.state==='recording')rec.stop();
@@ -3133,7 +3170,7 @@ canvas.addEventListener('webglcontextlost',e=>{
 });
 canvas.addEventListener('webglcontextrestored',()=>{if(!rec)location.reload();else say('녹화 저장이 끝나면 화면을 새로고침해 주세요.',0)});
 choose(SONGS.find(s=>s.id===store.get('last',1))||SONGS[0],{play:false});
-connect();requestAnimationFrame(frame);
+connect();if(gl)requestAnimationFrame(frame);
 
 </script>
 
