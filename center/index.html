@@ -305,12 +305,12 @@ body.oncam #player:not(.expanded):not(.waiting){display:block;visibility:hidden;
 </section>
 
 <section id="start" class="card">
- <div class="startBrand"><span id="v3label">VER. 5</span> 오늘의 센터</div><h2>오늘은 우리가 센터</h2>
+ <div class="startBrand"><span id="v3label">VER. 5</span> 오늘의 센터 · 단체 인식</div><h2>오늘은 우리가 센터</h2>
  <p>의상을 고르면 Spotify에서 노래가 시작돼요. 소리가 나지 않으면 Spotify 창에서 ▶를 눌러 주세요.</p>
 <button class="btn go" id="cam"><svg viewBox="0 0 24 24"><path d="m3 6 5-3q4 5 8 0l5 3 2 5-5 2v8H6v-8l-5-2z"/></svg>무대 의상 입고 춤추기</button>
- <button class="btn" id="autoCam"><svg viewBox="0 0 24 24"><rect x="2" y="5" width="14" height="14" rx="3"/><path d="m16 10 6-4v12l-6-4"/></svg>내 얼굴로 자동 댄스</button>
+ <button class="btn" id="autoCam"><svg viewBox="0 0 24 24"><rect x="2" y="5" width="14" height="14" rx="3"/><path d="m16 10 6-4v12l-6-4"/></svg>우리 얼굴로 자동 댄스</button>
  <button class="btn" id="nocam">카메라 없이 둘러보기</button>
- <small>카메라 인식은 이 기기에서 진행해요. 배경 분리가 어려우면 주변이 함께 보여요. 인식 준비와 Spotify에는 인터넷이 필요해요.</small>
+ <small>직접 춤출 때는 최대 8명까지 함께할 수 있어요. 얼굴과 어깨가 서로 겹치지 않게 서 주세요. 카메라 영상은 이 기기에서만 처리해요.</small>
 
 
 
@@ -318,7 +318,7 @@ body.oncam #player:not(.expanded):not(.waiting){display:block;visibility:hidden;
 </section>
 
 <div id="autoGuide" hidden><strong>카메라를 바라봐 주세요</strong><small>얼굴이 보이면 자동으로 무대에 올라가요.</small></div>
-<button type="button" id="tracking" disabled data-status="load"><i></i><span>카메라 준비 중</span></button>
+<button type="button" id="tracking" aria-live="polite" aria-atomic="true" disabled data-status="load"><i></i><span>카메라 준비 중</span></button>
 <section id="dock" class="card">
  <div id="tools">
   <div class="seg" role="group" aria-label="춤 방식"><button data-mode="live" aria-pressed="true">무대 의상</button><button data-mode="auto" aria-pressed="false">자동 댄스</button></div>
@@ -339,7 +339,7 @@ body.oncam #player:not(.expanded):not(.waiting){display:block;visibility:hidden;
   </div>
  </div>
  <section id="tuning" aria-label="카메라와 의상 조절">
- <div class="row" id="v3settings"><button id="group" class="btn" title="한 명과 단체 인식 전환" aria-pressed="false">1인</button><button id="resetFit" class="btn">기본값</button><span id="bgInfo">곡별 무대</span></div>
+ <div class="row" id="v3settings"><button id="group" class="btn" title="한 명만 인식하려면 누르세요" aria-pressed="true">단체 · 최대 8인</button><button id="resetFit" class="btn">기본값</button><span id="bgInfo">곡별 무대</span></div>
  <label class="faceTweak"><span>얼굴 크기</span><input id="faceSize" type="range" min="85" max="135" step="1" value="100"><output id="faceShow">100%</output></label>
  <label class="manualTweak"><span>고정 배율</span><input id="zoom" type="range" min="80" max="245" step="1" value="100"><output id="zoomShow">100%</output></label>
  <label class="costumeTweak"><span>의상 너비</span><input id="widthAdj" type="range" min="80" max="140" step="1" value="100"><output id="widthShow">100%</output></label>
@@ -500,7 +500,8 @@ const store={get(k,d){try{return JSON.parse(localStorage.getItem('center.'+k))??
 const calm=matchMedia('(prefers-reduced-motion:reduce)').matches;
 
 /* ───────── state ───────── */
-const state={song:SONGS[0],mode:'live',wear:'same',crew:2,cam:false,shift:0,room:1,fit:false,group:false,faceSize:1,zoom:1,width:1,offset:0};
+const MAX_WEARERS=8;
+const state={song:SONGS[0],mode:'live',wear:'same',crew:2,cam:false,shift:0,room:1,fit:false,group:true,faceSize:1,zoom:1,width:1,offset:0};
 let W=1280,H=720;
 
 /* ───────── WebGL ───────── */
@@ -870,10 +871,21 @@ const rate=s=>s.bpm>138?.5:1;
 /* ───────── performers ───────── */
 const mem=new Map(); /* per performer: sway spring, costume, flash */
 function memo(id){let m=mem.get(id);if(!m){m={x:null,v:0,s:0,ps:0,look:null,flash:0,back:false};mem.set(id,m)}return m}
+function performerSlot(id,n,m){
+ const key=/^(face|p)\d+$/.exec(id);
+ if(!key)return n;
+ if(m.slot==null){
+  const used=new Set();
+  for(const [k,v] of mem)if(k.startsWith(key[1])&&v.slot!=null)used.add(v.slot);
+  m.slot=0;while(used.has(m.slot))m.slot++
+ }
+ return m.slot
+}
 function costumeFor(id,n){
  let want=state.song.id;
- if(state.wear==='mix'){const pool=SONGS.filter(s=>s.side===state.song.side);want=pool[(pool.indexOf(state.song)+n*5)%pool.length].id}
- const m=memo(id);if(m.pick)want=m.pick;
+ const m=memo(id);n=performerSlot(id,n,m);
+ if(state.wear==='mix'){const pool=SONGS.filter(s=>s.side===state.song.side);want=pool[(pool.indexOf(state.song)+n*7)%pool.length].id}
+ if(m.pick)want=m.pick;
  const L=look(want);if(L.ready&&m.look!==L){m.look=L;m.flash=1}
  return m.look;
 }
@@ -1030,7 +1042,8 @@ function paintPortrait(p,f,t){
  p.x=f.x;p.y=f.y;p.w=f.w;p.h=f.h;p.time=t;p.misses=0;
  p.skin=first?f.skin:f.skin.map((c,i)=>mix(p.skin[i],c,.21));
  p.roll=first?f.roll:mix(p.roll,f.roll,1-Math.exp(-dt/100));
- p.tiled=f.zoom;p.opacity=1;p.cut=!!f.cut;
+ if(f.zoom)p.lastTile=t;
+ p.tiled=f.zoom||t-(p.lastTile??-Infinity)<1800;p.opacity=1;p.cut=!!f.cut;
  gl.activeTexture(gl.TEXTURE7);
  if(!p.tex)p.tex=emptyTex();gl.bindTexture(gl.TEXTURE_2D,p.tex);
  gl.pixelStorei(gl.UNPACK_ALIGNMENT,1);
@@ -1062,9 +1075,9 @@ function trackFaces(r){
  for(const p of faceCast){
   if(!assigned.has(p)){
    p.misses++;
-   const wait=p.tiled?clamp(faceStep*((r.cycle||7)+3),480,1280):clamp(faceStep*3.1,180,360);
+   const wait=p.tiled?clamp(faceStep*((r.cycle||7)+2),520,2450):clamp(faceStep*4,260,560);
    const age=t-p.time;
-   if(age>wait+100||p.misses>Math.max(17,(r.cycle||7)*2+1)){forgetFace(p);continue}
+   if(age>wait+100||p.misses>Math.max(18,(r.cycle||7)*2+1)){forgetFace(p);continue}
    p.opacity=1-smooth(wait,wait+100,age)
   }
   left.push(p)
@@ -1353,7 +1366,8 @@ function updateLiveControls(){
  document.body.classList.toggle('costumes',true);
  document.body.classList.toggle('auto4',auto);
  $('fit').removeAttribute('aria-pressed');
- $('group').setAttribute('aria-pressed',String(state.group));$('group').textContent=state.group?'단체 · 최대 5인':'1인';
+ $('group').setAttribute('aria-pressed',String(state.group));$('group').textContent=state.group?'단체 · 최대 '+MAX_WEARERS+'인':'1인 집중';
+ $('group').title=state.group?'한 명만 인식하려면 누르세요':'여러 명을 인식하려면 누르세요';
  setBackdrop(state.room>0);measure()
 }
 function liveChoice(mode){
@@ -1563,6 +1577,8 @@ uniform vec4 palmL,palmR,armL,armR,fore,depth;
 uniform vec2 elbows,maskShift;
 uniform vec3 skinColor;
 uniform float scale,alpha,haveMask,hat;
+uniform vec4 otherFaces[8];
+uniform int otherCount;
 float distLine(vec2 p,vec2 a,vec2 b){vec2 v=b-a;return length(p-a-v*clamp(dot(p-a,v)/max(1.,dot(v,v)),0.,1.));}
 float coverArm(vec2 p,vec4 hand,vec4 arm,float radius,float start,float close,float tone){
  vec2 v=hand.zw-hand.xy;
@@ -1595,6 +1611,12 @@ void main(){
  float arms=max(coverArm(p,palmL,armL,fore.x,fore.z,depth.x,tone),coverArm(p,palmR,armR,fore.y,fore.w,depth.y,tone));
  // When a hand passes in front of a sleeve, reveal the original pixels behind it.
  float erase=max(hair*(1.-hat),arms)*mix(.97,1.,mask);
+ for(int j=0;j<8;j++){
+  if(j>=otherCount)break;
+  vec4 f=otherFaces[j];
+  vec2 d=(p-f.xy)/vec2(.53*f.z,.66*f.z);
+  erase=max(erase,(1.-smoothstep(.73,1.04,dot(d,d)))*f.w);
+ }
  float edge=1.-smoothstep(.65,1.,abs(cloth.a*2.-1.));
  vec3 col=cloth.rgb/max(.015,cloth.a);
  vec2 tap=vec2(1.)/max(abs(rectCam.zw),vec2(1.))*clamp(scale*.051,2.,11.);
@@ -1607,6 +1629,7 @@ void main(){
  if(a<.003)discard;
  o=vec4(col*a,a);
 }`);
+const faceGuards=new Float32Array(MAX_WEARERS*4);
 function liveGarment(K,L,p,lit){
  const B=K.scale;
  if(!(B>2)||!Number.isFinite(B)||p.opacity<.005)return;
@@ -1634,6 +1657,16 @@ function liveGarment(K,L,p,lit){
  gl.uniform4f(c.rectCam,top.x,H-top.y,end.x-top.x,top.y-end.y);
  gl.uniform1f(c.scale,B);gl.uniform1f(c.alpha,p.opacity);gl.uniform1f(c.haveMask,shown.sm?1:0);gl.uniform2f(c.maskShift,0,0);
  gl.uniform1f(c.hat,0);gl.uniform3fv(c.skinColor,p.skin);
+ let neighborCount=0;
+ for(const q of people){
+  if(q===p||!q.show||q.opacity<.05||!(q.headW>0)||!q.headC||q.miss>1)continue;
+  const z=toStage(q.headC),width=q.headW*liveScale();
+  if(z.x+width<x||z.x-width>r||z.y+width<y||z.y-width>b)continue;
+  const i=neighborCount++*4;
+  faceGuards[i]=z.x;faceGuards[i+1]=H-z.y;faceGuards[i+2]=Math.max(1,width);faceGuards[i+3]=q.opacity;
+ }
+ gl.uniform1i(c.otherCount,neighborCount);
+ if(neighborCount)gl.uniform4fv(c.otherFaces,faceGuards);
  const jaw=toStage(p.chin);
  gl.uniform4f(c.head,K.head.x,H-K.head.y,Math.max(1,K.headW),0);
  gl.uniform4f(c.chin,jaw.x,H-jaw.y,K.up.x,-K.up.y);
@@ -1765,23 +1798,24 @@ function brain(send){
    cutModel=await VLib.ImageSegmenter.createFromOptions(files,{baseOptions:{modelAssetBuffer:bytes,delegate:'CPU'},runningMode:'VIDEO',outputConfidenceMasks:true,outputCategoryMask:false});
   }catch{cutModel=null}
  }
- function findFaces(img,time){
+ let wideFace,wideContext;
+ function findFaces(img,time,finder=model,assist=false){
   const w=img.width,h=img.height,min=Math.min(w,h),max=Math.max(w,h),raw=[];
   const readRegion=(x,y,rw,rh,zoom)=>{
    const factor=Math.min(1,(zoom?256:640)/Math.max(rw,rh));
    const W=Math.max(1,Math.round(rw*factor)),H=Math.max(1,Math.round(rh*factor));
    if(zoom&&!probe){probe=canvas(W,H);probeCtx=probe.getContext('2d',{alpha:false})}
-   if(!zoom&&!det){det=canvas(W,H);ctx=det.getContext('2d',{alpha:false})}
-   const el=zoom?probe:det,c=zoom?probeCtx:ctx;
+   if(!zoom&&!wideFace){wideFace=canvas(W,H);wideContext=wideFace.getContext('2d',{alpha:false})}
+   const el=zoom?probe:wideFace,c=zoom?probeCtx:wideContext;
    if(el.width!==W||el.height!==H){el.width=W;el.height=H}
    c.drawImage(img,x,y,rw,rh,0,0,W,H);
    detectTime=Math.max(time,detectTime+1);
-   const res=model.detectForVideo(el,detectTime);
+   const res=finder.detectForVideo(el,detectTime);
    for(const d of res?.detections||[]){
     const b=d.boundingBox;if(!b)continue;
     const bw=b.width*rw/W,bh=b.height*rh/H,fx=x+(b.originX+.5*b.width)*rw/W,fy=y+(b.originY+.5*b.height)*rh/H;
     const score=d.categories?.[0]?.score??.9;
-    if(!Number.isFinite(fx+fy+bw+bh+score)||score<(zoom?.55:.48)||bw<Math.max(10,min*.018)||bh<10||bw>min*1.4||bw/bh<.45||bw/bh>1.85)continue;
+    if(!Number.isFinite(fx+fy+bw+bh+score)||score<(zoom?.52:.45)||bw<Math.max(10,min*.018)||bh<10||bw>min*1.4||bw/bh<.45||bw/bh>1.85)continue;
     if(fx<0||fx>w||fy<0||fy>h)continue;
     if(zoom&&(bw>rw*.79||fx<x+bw*.34&&x>1||fy<y+bh*.34&&y>1||fx>x+rw-bw*.34&&x+rw<w-1||fy>y+rh-bh*.34&&y+rh<h-1))continue;
     const pt=(d.keypoints||d.keyPoints||[]).map(p=>({x:x+p.x*rw,y:y+p.y*rh}));
@@ -1814,9 +1848,15 @@ function brain(send){
   const tiles=[...scan(min*.78),...scan(min*.45)];
   const start=performance.now(),fullCount=raw.length;
   let steps=0;
+  // Revisit both sides regularly even if one near face fills the full-frame detection.
+  const side=min*.78,ny=Math.max(0,Math.min(h-side,h*.10));
+  if(!assist&&w>h*1.15){
+   readRegion(0,ny,side,side,true);
+   readRegion(w-side,ny,side,side,true)
+  }
   do{
    readRegion(...tiles[pass%tiles.length]);pass++;steps++
-  }while(steps<(fullCount>0?3:5)&&performance.now()-start<16);
+  }while(steps<(assist?2:fullCount>0?3:5)&&performance.now()-start<(assist?7:18));
   const keep=[];
   for(const a of raw.sort((a,b)=>(b.score-(b.zoom?.025:0))-(a.score-(a.zoom?.025:0)))){
    const dup=keep.some(q=>{
@@ -1890,14 +1930,115 @@ function brain(send){
   const faces=r.found.map(f=>portrait(img,f,matte));
   send({faces,cycle:r.cycle,t:m.t,session:m.session},faces.map(f=>f.rgba.buffer))
  }
+ // A small or off-centre dancer may be visible to the face detector but missed
+ // by the full-frame pose model. Use a face only as a search hint; clothes
+ // are always fitted to actual body landmarks from this same exposure.
+ let finderModel=null,localPose=null,poseBytes=null,building=false,disposed=false;
+ let nextScan=0,hints=[],region,regionCtx;
+ async function attachFinder(bytes){
+  if(!VLib?.FaceDetector||!poseBytes||finderModel||disposed)return;
+  try{
+   const detector=await VLib.FaceDetector.createFromOptions(files,{
+    baseOptions:{modelAssetBuffer:bytes.slice(),delegate:'CPU'},
+    runningMode:'VIDEO',minDetectionConfidence:.47,minSuppressionThreshold:.35
+   });
+   if(disposed)detector.close?.();else finderModel=detector
+  }catch{} // optional assistance never blocks the main group detector
+ }
+ async function prepareCrop(){
+  if(!poseBytes||building||localPose||disposed)return;
+  building=true;
+  try{
+   const detector=await VLib.PoseLandmarker.createFromOptions(files,{
+    ...options,runningMode:'IMAGE',numPoses:1,minPoseDetectionConfidence:.38,
+    baseOptions:{modelAssetBuffer:poseBytes.slice(),delegate:'CPU'}
+   });
+   if(disposed)detector.close?.();else localPose=detector
+  }catch{}finally{poseBytes=null;building=false}
+ }
+ function mergeRegionMask(out,m,x,y,w,h,W,H){
+  if(!out.mask||!m)return;
+  const b=m.getAsFloat32Array(),mw=m.width,mh=m.height;
+  const x0=x/W*out.w,x1=(x+w)/W*out.w,y0=y/H*out.h,y1=(y+h)/H*out.h;
+  for(let j=Math.max(0,Math.floor(y0));j<Math.min(out.h,Math.ceil(y1));j++){
+   const row=limit(Math.floor((j+.5-y0)*mh/(y1-y0)),0,mh-1)*mw;
+   for(let i=Math.max(0,Math.floor(x0));i<Math.min(out.w,Math.ceil(x1));i++){
+    const col=limit(Math.floor((i+.5-x0)*mw/(x1-x0)),0,mw-1);
+    const k=j*out.w+i;
+    out.mask[k]=Math.max(out.mask[k],Math.round(limit(b[row+col],0,1)*255))
+   }
+  }
+ }
+ function assistGroup(img,t,out,moved){
+  const W=img.width,H=img.height;
+  const covered=f=>out.lms.some(p=>{
+   const ear=Math.hypot((p[28]-p[32])*W,(p[29]-p[33])*H);
+   return Math.hypot(p[0]*W-f.x,p[1]*H-f.y)<Math.max(f.w*.90,ear*.76)
+  });
+  hints=hints.filter(f=>t-f.seen<445&&!covered(f));
+  if(t>=nextScan){
+   nextScan=t+(hints.length?88:175);
+   const scan=findFaces(img,t,finderModel,true);
+   for(const f of scan.found){
+    if(f.score<.52||covered(f)||f.y+1.3*f.h>=H)continue;
+    const prev=hints.find(p=>Math.hypot(p.x-f.x,p.y-f.y)<Math.max(p.w,f.w)*.80);
+    if(prev)Object.assign(prev,f,{seen:t});
+    else hints.push({...f,seen:t,attempt:-Infinity})
+   }
+  }
+  if(!hints.length)return;
+  if(!localPose){prepareCrop();return}
+  // Use a separate image model so crops do not disturb the video tracker.
+  // Prioritize recent misses and keep both dancers' mattes on the same frame.
+  let tried=0;
+  for(const f of hints.sort((a,b)=>a.attempt-b.attempt)){
+   if(out.lms.length>=options.numPoses||tried>=2)break;
+   if(covered(f)||(!f.confirmed&&t-f.attempt<115))continue;
+   tried++;
+   probeBody(f)
+  }
+  function probeBody(f){
+  f.attempt=t;
+  const w=Math.min(W,Math.max(f.w*5.6,64)),h=Math.min(H,Math.max(f.h*10.4,100));
+  const x=limit(f.x-w/2,0,W-w),y=limit(f.y-f.h*1.25,0,H-h);
+  const scale=Math.min(1,448/Math.max(w,h)),rw=Math.round(w*scale),rh=Math.round(h*scale);
+  if(!region){region=canvas(rw,rh);regionCtx=region.getContext('2d',{alpha:false})}
+  if(region.width!==rw||region.height!==rh){region.width=rw;region.height=rh}
+  regionCtx.drawImage(img,x,y,w,h,0,0,rw,rh);
+  localPose.detect(region,r=>{
+   const row=r.landmarks?.[0];
+   if(!row||row.length<33||Math.max(row[11].visibility??1,row[12].visibility??1)<.4)return;
+   const nose={x:x+w*row[0].x,y:y+h*row[0].y,w:f.w};
+   if(Math.hypot(nose.x-f.x,nose.y-f.y)>f.w*.76||covered(nose))return;
+   const a=new Float32Array(132);
+   for(let i=0;i<33;i++){
+    const p=row[i];
+    a[i*4]=(x+p.x*w)/W;a[i*4+1]=(y+p.y*h)/H;a[i*4+2]=(p.z??0)*w/W;a[i*4+3]=p.visibility??1
+   }
+   out.lms.push(a);moved.push(a.buffer);
+   // Only an independent face observation can extend a search region.
+   f.confirmed=true;f.x=nose.x;f.y=nose.y;
+   try{
+    const mask=r.segmentationMasks?.[0];
+    if(mask&&!out.mask&&out.lms.length===1){
+     out.w=det.width;out.h=det.height;out.mask=new Uint8Array(out.w*out.h);
+     moved.push(out.mask.buffer)
+    }
+    mergeRegionMask(out,mask,x,y,w,h,W,H)
+   }catch{}
+  })
+  }
+ }
+
  let facesOnly=false;
  return async m=>{
+  if(m.assistBytes){await attachFinder(m.assistBytes);return}
   if(m.cutBytes){await attachPortrait(m.cutBytes);return}
-  if(m.close){model?.close?.();cutModel?.close?.();return}
+  if(m.close){disposed=true;model?.close?.();cutModel?.close?.();finderModel?.close?.();localPose?.close?.();return}
   const img=m.img;
   try{
    if(m.init){
-    facesOnly=!!m.faces;
+    facesOnly=!!m.faces;if(!facesOnly&&m.group)poseBytes=m.pose;
     const roots=[m.lib,"https://unpkg.com/@mediapipe/tasks-vision@0.10.35"];
     let error;
     for(const root of roots){
@@ -1905,10 +2046,10 @@ function brain(send){
       VLib=await import(root+'/vision_bundle.mjs');
       files=await VLib.FilesetResolver.forVisionTasks(root+'/wasm');
       if(facesOnly){
-       model=await VLib.FaceDetector.createFromOptions(files,{runningMode:'VIDEO',minDetectionConfidence:.48,minSuppressionThreshold:.30,baseOptions:{modelAssetBuffer:m.pose.slice(),delegate:'CPU'}});
+       model=await VLib.FaceDetector.createFromOptions(files,{runningMode:'VIDEO',minDetectionConfidence:.44,minSuppressionThreshold:.36,baseOptions:{modelAssetBuffer:m.pose.slice(),delegate:'CPU'}});
        if(model)break
       }
-      options={runningMode:'VIDEO',numPoses:m.group?5:1,minPoseDetectionConfidence:.40,minPosePresenceConfidence:.41,minTrackingConfidence:.46,outputSegmentationMasks:!m.noMask};
+      options={runningMode:'VIDEO',numPoses:m.group?m.maxPeople:1,minPoseDetectionConfidence:m.group?.34:.40,minPosePresenceConfidence:m.group?.38:.41,minTrackingConfidence:m.group?.42:.46,outputSegmentationMasks:!m.noMask};
       for(const delegate of (m.cpu?['CPU']:['GPU','CPU'])){
        try{model=await VLib.PoseLandmarker.createFromOptions(files,{...options,baseOptions:{modelAssetBuffer:m.pose.slice(),delegate}});break}catch(e){error=e}
       }
@@ -1921,7 +2062,7 @@ function brain(send){
    if(!img)return;
    if(facesOnly){sendFaces(img,m);return}
    const now=performance.now(),vw=img.width,vh=img.height,t=prevT=Math.max(prevT+1,m.t),out={t:m.t,session:m.session,crop:m.crop,w:0,h:0,mask:null,oneChannel:true,lms:[],skins:null},moved=[];
-   const ratio=Math.min(1,(options.numPoses>1?832:640)/Math.max(vw,vh)),w=Math.max(1,Math.round(vw*ratio)),h=Math.max(1,Math.round(vh*ratio));
+   const ratio=Math.min(1,(options.numPoses>1?960:640)/Math.max(vw,vh)),w=Math.max(1,Math.round(vw*ratio)),h=Math.max(1,Math.round(vh*ratio));
    if(!det||det.width!==w||det.height!==h){det=canvas(w,h);ctx=det.getContext('2d',{alpha:false})}
    ctx.drawImage(img,0,0,w,h);
    model.detectForVideo(det,t,r=>{
@@ -1946,6 +2087,9 @@ function brain(send){
      }else mem=null
     }catch{mem=null}
    });
+   if(finderModel&&out.lms.length<options.numPoses){
+    try{assistGroup(img,t,out,moved)}catch{finderModel?.close?.();finderModel=null}
+   }
    if(t-lastSample>470&&out.lms.length){
     lastSample=t;
     try{
@@ -1976,7 +2120,7 @@ async function loadModels(){
  if(loading)return loading;
  const epoch=++engineEpoch,faces=state.mode==='auto';
  const alive=()=>epoch===engineEpoch&&state.cam;
- const title=faces?'얼굴 인식':'체형 인식';
+ const title=faces?'얼굴 인식':state.group?'단체 인식':'1인 인식';
  const progress=(n,total)=>{if(alive())setCondition('load',title+' 준비 '+(total?Math.round(n/total*100)+'%':(n/1e6).toFixed(1)+' MB'))};
  setCondition('load',title+' 준비 중');
  loading=(async()=>{
@@ -1984,11 +2128,14 @@ async function loadModels(){
   const bytes=faces?await modelFile('face','face_detector/blaze_face_short_range/float16/1/blaze_face_short_range.tflite',progress):await poseFile('lite').catch(()=>poseFile('full'));
   if(!alive())return;
   setCondition('load',title+' 시작 중');
-  cam.msg={init:1,lib:LIB,pose:bytes,faces,group:state.group,cpu:!!window.FORCE_CPU||cam.retryCPU,noMask:!!cam.withoutMask};
+  cam.msg={init:1,lib:LIB,pose:bytes,faces,group:state.group,maxPeople:MAX_WEARERS,cpu:!!window.FORCE_CPU||cam.retryCPU,noMask:!!cam.withoutMask};
   await boot(cam.msg,alive);
   if(!alive())return;
-  setCondition('find',faces?'얼굴을 카메라에 보여 주세요':'어깨와 골반이 보이게 서 주세요');
+  setCondition('find',faces?'얼굴을 카메라에 보여 주세요':state.group?'단체 인식 · 나란히 서 주세요':'어깨와 골반이 보이게 서 주세요');
   cam.readyAt=performance.now();seen=cam.readyAt;pump();
+  if(!faces&&state.group)modelFile('face','face_detector/blaze_face_short_range/float16/1/blaze_face_short_range.tflite',()=>{}).then(bytes=>{
+   if(alive())cam.post?.({assistBytes:bytes})
+  }).catch(()=>{});
   if(faces&&!cam.withoutMask)modelFile('hair','image_segmenter/selfie_segmenter_landscape/float16/1/selfie_segmenter_landscape.tflite',()=>{}).then(bytes=>{
     if(alive())cam.post?.({cutBytes:bytes})
   }).catch(()=>{})
@@ -2104,6 +2251,7 @@ async function openCam(){
   const tr=src.getVideoTracks()[0];
   tr?.addEventListener('ended',()=>{if(ticket===camSession){closeCam();say('카메라 연결이 끊겼어요. 카메라 버튼으로 다시 연결하세요.',5500)}},{once:true});
   await video.play();if(ticket!==camSession)return false;
+  state.group=true;updateLiveControls();
   cam.retryCPU=false;cam.withoutMask=false;vw=video.videoWidth||1280;vh=video.videoHeight||720;clearFrames();state.cam=true;
   $('camtoggle').setAttribute('aria-pressed','true');document.body.classList.add('oncam');cameraLayout(true);scheduleCapture(ticket);
   clearTimeout(sayT);$('say').classList.remove('on');grab();
@@ -2260,7 +2408,7 @@ function showFrame(_,dt){
  shown.sm=sm;segTex=sm?.tex||blank;cam.mask=sm?.mask||null;
  if(sm){seg=sm.crop;maskW=sm.w;maskH=sm.h}
  people=people.filter(p=>{
-  const keep=f.t-p.last<Math.max(750,gap*3);
+  const keep=f.t-p.last<clamp(gap*3,750,1450);
   if(!keep)mem.delete('p'+p.id);return keep
  });
  shown.at=new Map();
@@ -2269,7 +2417,7 @@ function showFrame(_,dt){
   settle(p,at(p,f.t),f.t,step);
   if(sm){const match=p.hist.find(r=>r.t===sm.t);shown.at.set(p.id,marks(match?match.l:at(p,sm.t),p))}
   p.show=true;
-  const hold=clamp(gap*1.9,130,265);
+  const hold=state.group?clamp(gap*2.5,170,410):clamp(gap*1.9,130,265);
   p.opacity=1-smooth(hold,hold+245,Math.max(0,f.t-p.last));
   if(p.opacity>0)seen=now
  }
@@ -2283,8 +2431,8 @@ function showFrame(_,dt){
  if(poseTask&&now-(cam.statusAt||0)>320){
   cam.statusAt=now;
   const count=framing.length;
-  if(count)setCondition('ok',count+'명 인식'+(state.mode!=='auto'&&state.room>.02&&!shown.sm?' · 카메라 배경':''));
-  else setCondition('find','사람을 찾는 중')
+  if(count)setCondition('ok',count+'명 인식'+(state.group?' · 단체':' · 1인 집중')+(state.mode!=='auto'&&state.room>.02&&!shown.sm?' · 카메라 배경':''));
+  else setCondition('find',state.group?'단체 인식 · 사람을 찾는 중':'1인 집중 · 사람을 찾는 중')
  }
 }
 
@@ -2307,7 +2455,7 @@ const poseDist=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
 const poseEase=(dt,hz)=>1-Math.exp(-dt*hz);
 function track(list,t,skins){
  const candidates=[];
- for(let n=0;n<list.length&&candidates.length<5;n++){
+ for(let n=0;n<list.length&&candidates.length<(state.group?MAX_WEARERS:1);n++){
   const a=list[n];if(!a||a.length<132)continue;
   const l=Array.from({length:33},(_,i)=>{
    const j=i*4,x=a[j]*vw,y=a[j+1]*vh,z=a[j+2]*vw,v=a[j+3];
@@ -2369,9 +2517,16 @@ function track(list,t,skins){
   }
  };
  people.forEach((p,j)=>{const i=best.picks[j];if(i<0)p.miss++;else accept(p,candidates[i])});
+ // At capacity replace the oldest unmatched track, never a current dancer.
  for(let i=0;i<candidates.length;i++)if(!best.picks.includes(i)){
+  if(people.length>=MAX_WEARERS){
+   const old=people.filter(p=>p.last<t).sort((a,b)=>a.last-b.last)[0];
+   if(!old)break;
+   people.splice(people.indexOf(old),1);mem.delete('p'+old.id)
+  }
   const p={id:nextId++,born:t,last:-Infinity,miss:0,skin:[.92,.76,.66],show:false,hist:[]};
   accept(p,candidates[i]);people.push(p);
+  performerSlot('p'+p.id,0,memo('p'+p.id));
  }
 }
 
@@ -2955,7 +3110,15 @@ function pane(id,cls,el=document.body){
 }
 $('rack').onclick=()=>pane('rack','rackOpen');$('tune').onclick=()=>pane('tune','settingsOpen');$('playerToggle').onclick=()=>pane('playerToggle','expanded',$('player'));
 $('tracking').onclick=()=>{if(state.cam&&$('tracking').dataset.status==='retry')resetTracking(true)};
-$('group').onclick=()=>{state.group=!state.group;updateLiveControls();resetTracking(true);say(state.group?'단체 인식으로 전환합니다. 최대 5명이 함께 설 수 있어요.':'한 사람의 동작을 집중해서 인식합니다.',1800)};
+$('group').onclick=()=>{
+ if(state.mode!=='live'||!state.cam)return;
+ state.group=!state.group;
+ if(state.group)resetView5();
+ updateLiveControls();
+ // Keep the camera stream but retire all frames belonging to the previous mode.
+ cam.seq=(cam.seq||0)+1;cam.grabbing=0;clearFrames();resetTracking(true);grab();
+ say(state.group?'단체 인식이 켜졌어요. 최대 '+MAX_WEARERS+'명까지 함께 춤출 수 있어요.':'1인 집중 모드예요. 다시 누르면 단체로 돌아가요.',2200)
+};
 $('fit').onclick=fitOnce5;
 $('zoom').oninput=e=>{state.zoom=+e.target.value/100;$('zoomShow').textContent=e.target.value+'%'};
 $('widthAdj').oninput=e=>{state.width=+e.target.value/100;$('widthShow').textContent=e.target.value+'%'};
